@@ -23,7 +23,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Rutinas flexibles** | Días concretos o «N veces por semana», cantidad diaria («8 vasos») y aviso a la hora prevista |
 | **Planificador del día** | Vista *Día* del calendario: arrastra tareas y rutinas a una hora, mueve bloques y alarga su duración |
 | **Revisión semanal** | Resumen de la semana, reprogramar lo atrasado y fijar objetivos para la siguiente |
-| **Avisos con la app cerrada** | Notificaciones Web Push de recordatorios, rutinas, tareas asignadas y fin del Pomodoro |
+| **Avisos con la app cerrada** | Notificaciones Web Push de recordatorios, rutinas, tareas asignadas y fin del Pomodoro, con botones «Hecha» y «Posponer 1 h» |
 | **Estadísticas de rutinas** | Qué se cumple y qué no día a día, porcentaje, rachas, a qué hora se marcan, puntualidad frente a la hora prevista y cumplimiento por día de la semana |
 | **Pomodoro** | Reloj configurable (concentración, descansos, bloques por serie, inicio automático, sonido y aviso); cada bloque suma tiempo a la tarea elegida |
 | **Progreso** | Experiencia por tareas, rutinas y concentración; niveles, diez rangos del Imperio, logros y gráficos |
@@ -314,6 +314,10 @@ En **Misiones** (menú lateral):
   iPhone y iPad, con la app añadida a la pantalla de inicio (iOS 16.4 o posterior). Las claves VAPID se generan solas
   la primera vez; `VAPID_SUBJECT` (opcional) identifica el servidor ante los servicios de push (`mailto:` o `https://`).
 
+- **Botones en los avisos** (Android y escritorio): «Hecha» y «Posponer 1 h» en los recordatorios de tareas y rutinas
+  («Sumar 1» en las que tienen cantidad), sin abrir la app y con «Deshacer» en la confirmación. Posponer no cambia la
+  fecha de la tarea. El aviso no lleva tu sesión, sino un permiso firmado que solo sirve para esa tarea o rutina,
+  una vez y durante 48 horas. En iPhone los avisos web no admiten botones: al pulsarlo se abre esa tarea.
 - **En el navegador**: en *Ajustes → Recordatorios y avisos* pulsa «Activar». Los avisos llegan mientras
   ViltrumFlow está abierto en una pestaña (no hay notificaciones push con la app cerrada).
 - **Por email**: define `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `SMTP_FROM` en `.env`, reinicia el

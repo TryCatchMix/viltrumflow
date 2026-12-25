@@ -13,6 +13,7 @@ test('sin conexión: completar tareas, subtareas y rutinas, y enviarlo al volver
   const water = await api('POST', '/habits', { title: 'Agua', target_count: 3, unit: 'vasos' });
   await waitForServiceWorker(page);
   await page.goto('/tasks');
+  await expect(taskRow(page, 'Pagar el alquiler')).toBeVisible();
   await page.goto('/today');
   await expect(page.locator('.item', { hasText: 'Agua' })).toBeVisible();
 

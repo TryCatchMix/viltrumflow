@@ -257,6 +257,11 @@ export class TasksComponent implements OnInit {
       if (p.has('project')) this.project.set(Number(p.get('project')));
       if (p.has('due')) this.due.set(p.get('due') as Due);
       if (p.get('tab') === 'notes') this.tab.set('notes');
+      // Llegada desde un aviso: se abre esa tarea
+      if (p.has('task')) {
+        this.api.task(Number(p.get('task'))).subscribe({ next: t => this.dialog.edit(t), error: () => this.toast.show('Esa tarea ya no existe') });
+        this.router.navigate([], { queryParams: { task: null }, queryParamsHandling: 'merge', replaceUrl: true });
+      }
     });
   }
   ngOnInit() {

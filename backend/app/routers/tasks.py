@@ -81,16 +81,30 @@ def _tags(tags: List[str]) -> str:
     return ",".join(clean)[:500]
 
 
-def _after_complete(db: Session, task: Task) -> None:
+def _after_complete(db: Session, task: Task) -> Optional[Task]:
     """Si es recurrente, crea la siguiente ocurrencia y la envía al calendario."""
     nxt = spawn_next(db, task)
     if nxt:
         gcal.auto_sync(db, nxt.owner, nxt)
+    return nxt
+
+
+def set_status(db: Session, user: User, task: Task, status: Status) -> Optional[Task]:
+    """Cambia solo el estado, con todo lo que conlleva. Devuelve la siguiente repetición si se ha creado."""
+    if task.status == status:
+        return None
+    _apply_status(task, status)
+    db.commit()
+    db.refresh(task)
+    gcal.auto_sync(db, task.owner, task)
+    game.on_task_status(db, user, task)
+    return _after_complete(db, task)
 
 
 def _apply_status(task: Task, status: Status, done_at: Optional[datetime] = None) -> None:
     if status == Status.COMPLETED and task.status != Status.COMPLETED:
         task.completed_at = marked_at(done_at)
+        task.snoozed_until = None
         if task.timer_started_at:  # una tarea terminada no sigue contando tiempo
             started = task.timer_started_at if task.timer_started_at.tzinfo else task.timer_started_at.replace(tzinfo=timezone.utc)
             task.time_spent_seconds = (task.time_spent_seconds or 0) + max(0, int((task.completed_at - started).total_seconds()))
@@ -240,7 +254,7 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
         setattr(task, k, v)
     if changed & {"due_date", "all_day", "reminder_minutes", "assignee_id"}:
         # Cambió cuándo o a quién toca avisar: el recordatorio vuelve a estar pendiente
-        task.reminder_sent_at = task.reminder_emailed_at = None
+        task.reminder_sent_at = task.reminder_emailed_at = task.snoozed_until = None
     db.commit()
     db.refresh(task)
     if "assignee_id" in changed:

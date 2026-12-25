@@ -156,6 +156,7 @@ class Task(TimestampMixin, Base):
     reminder_minutes: Mapped[Optional[int]] = mapped_column(Integer)
     reminder_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     reminder_emailed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    snoozed_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # «Posponer» desde un aviso
 
     # Papelera: borrado lógico; se purga pasados 30 días
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
@@ -295,6 +296,7 @@ class Habit(TimestampMixin, Base):
     weekly_target: Mapped[Optional[int]] = mapped_column(Integer)
     remind: Mapped[bool] = mapped_column(Boolean, default=False)  # avisar a la hora prevista si sigue pendiente
     last_reminded_on: Mapped[Optional[date]] = mapped_column(Date)
+    snoozed_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     checks: Mapped[List["HabitCheck"]] = relationship(back_populates="habit", cascade="all, delete-orphan")
 
@@ -551,6 +553,15 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(String(100))
     user_agent: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UsedToken(Base):
+    """Permisos de un solo uso ya gastados. Se borran al caducar."""
+
+    __tablename__ = "used_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ServerKey(Base):

@@ -10,6 +10,8 @@ import { isOffline, today } from './util';
 export interface Draft { title: string; content: string; base: string; }
 const KEY = 'vf-note-drafts';
 const RETRY_MS = 30_000;
+/** El aviso de «vuelve a haber red» llega algo antes de que funcione: los primeros reintentos van seguidos. */
+const QUICK_RETRIES_MS = [1500, 3000, 6000, 12_000];
 
 /**
  * Notas escritas sin conexión: se guardan en este dispositivo y se envían al volver la red.
@@ -32,12 +34,20 @@ export class OfflineService {
   readonly pending = computed(() => this.drafts() + this.outbox.count());
 
   constructor() {
-    addEventListener('online', () => { this.online.set(true); this.sync(); });
+    addEventListener('online', () => { this.online.set(true); this.attempt = 0; this.retry(); });
     addEventListener('offline', () => this.online.set(false));
     // Con mala cobertura el navegador no avisa de que vuelve a haber red: se reintenta cada poco y al volver a la app
-    const retry = () => { if (this.outbox.count() && document.visibilityState === 'visible') this.sync(); };
-    setInterval(retry, RETRY_MS);
-    document.addEventListener('visibilitychange', retry);
+    setInterval(() => this.retry(), RETRY_MS);
+    document.addEventListener('visibilitychange', () => { this.attempt = 0; this.retry(); });
+  }
+
+  /** Toca volver a intentar los envíos; el editor se encarga de los de la nota que tiene abierta. */
+  readonly resume = new Subject<void>();
+  private attempt = 0;
+  private retry() {
+    if (!this.pending() || !navigator.onLine || document.visibilityState !== 'visible') return;
+    this.resume.next();
+    this.sync();
   }
 
   private read(): Record<string, Draft> {
@@ -68,6 +78,8 @@ export class OfflineService {
     this.syncing = true;
     this.running = this.pass();
     await this.running;
+    if (!this.pending()) this.attempt = 0;
+    else if (this.attempt < QUICK_RETRIES_MS.length) setTimeout(() => this.retry(), QUICK_RETRIES_MS[this.attempt++]);
   }
 
   private again = false;

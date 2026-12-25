@@ -2,6 +2,7 @@
 import base64
 import json
 import logging
+import secrets
 from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Optional
 
@@ -11,15 +12,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
+from ..security import create_token, password_version
 from ..models import DayPlan, Habit, HabitCheck, MoodEntry, PushSubscription, ServerKey, Status, Task, User
 from . import access
-from .reminders import due_reminders, user_tz
+from .reminders import OPEN, WINDOW, due_reminders, user_tz
 
 logger = logging.getLogger(__name__)
 
 HABIT_WINDOW = timedelta(hours=3)  # pasado este margen tras la hora prevista ya no se avisa (sería tarde)
 MOOD_TITLE = "¿Cómo ha ido el día?"
+ACTION_VALID = timedelta(hours=48)  # un aviso visto a la mañana siguiente aún se puede responder
 MORNING_WINDOW = timedelta(hours=4)  # si el servidor estuvo parado, el resumen aún llega dentro de este margen
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 # ---------- Recolección de avisos ----------
@@ -32,6 +39,16 @@ def gather(db: Session, user: User, now: datetime) -> List[dict]:
     for t in due_reminders(db, user, now, "browser"):
         out.append({"kind": "reminder", "task_id": t.id, "title": t.title, "due_date": t.due_date, "all_day": t.all_day})
         t.reminder_sent_at = now
+    snoozed = db.query(Task).filter(
+        access.responsible(user), Task.deleted_at.is_(None), Task.snoozed_until <= now, Task.snoozed_until > now - WINDOW,
+        Task.status.in_(OPEN), access.visible_tasks(db, user),
+    ).all()
+    for t in snoozed:
+        t.snoozed_until = None
+        if not any(n["task_id"] == t.id for n in out):
+            out.append({"kind": "reminder", "task_id": t.id, "title": t.title, "due_date": t.due_date, "all_day": t.all_day, "snoozed": True})
+    for n in out:
+        n["can_edit"] = access.can_edit(db, user, db.get(Task, n["task_id"]))
     assigned = db.query(Task).filter(
         Task.assignee_id == user.id, Task.assigned_notified_at.is_(None), Task.deleted_at.is_(None),
         access.visible_tasks(db, user),
@@ -123,24 +140,30 @@ def _habit_notices(db: Session, user: User, now: datetime) -> List[dict]:
     tz = user_tz(user)
     local = now.astimezone(tz)
     today = local.date()
+    def snoozed(h: Habit) -> bool:
+        return bool(h.snoozed_until) and _aware(h.snoozed_until) <= now and _aware(h.snoozed_until).astimezone(tz).date() == today
+
     habits = db.query(Habit).filter(
         Habit.user_id == user.id, Habit.is_archived.is_(False), Habit.remind.is_(True), Habit.target_time.isnot(None),
     ).all()
-    habits = [h for h in habits if h.last_reminded_on != today and scheduled(h, today)]
+    habits = [h for h in habits if (h.last_reminded_on != today or snoozed(h)) and scheduled(h, today)]
     if not habits:
         return []
     checks = checks_by_habit(db, [h.id for h in habits])
     out = []
     for h in habits:
         at = datetime.combine(today, time(int(h.target_time[:2]), int(h.target_time[3:])), tzinfo=tz)
-        if not (at <= local < at + HABIT_WINDOW):
+        again = snoozed(h)
+        if not again and not (at <= local < at + HABIT_WINDOW):
             continue
+        h.snoozed_until = None
         done = done_days(h, checks[h.id])
         if today in done or (h.weekly_target and week_count(done, today) >= h.weekly_target):
             continue  # ya hecha (o la semana ya está cumplida)
         c = checks[h.id].get(today)
         progress = f" ({c.count if c else 0}/{h.target_count} {h.unit})".rstrip() if (h.target_count or 1) > 1 else ""
-        out.append({"kind": "habit", "task_id": h.id, "title": h.title + progress, "due_date": None, "all_day": False})
+        out.append({"kind": "habit", "task_id": h.id, "title": h.title + progress, "due_date": None, "all_day": False,
+                    "step": (h.target_count or 1) > 1, "day": today, "snoozed": again})
         h.last_reminded_on = today
     return out
 
@@ -170,6 +193,25 @@ def _subject() -> str:
         return settings.VAPID_SUBJECT
     url = settings.FRONTEND_URL.rstrip("/")
     return url if url.startswith("https://") else "mailto:noreply@viltrumflow.invalid"
+
+
+def notice_token(user: User, kind: str, ref: int, actions: List[str], valid: timedelta = ACTION_VALID, **extra) -> str:
+    """Permiso para responder a un aviso sin abrir la app: solo a ese aviso, con esas acciones y una sola vez."""
+    return create_token(user.id, "notice", valid, pv=password_version(user.hashed_password), jti=secrets.token_urlsafe(12),
+                        k=kind, r=ref, a=actions, **extra)
+
+
+def _with_actions(message: dict, user: User, n: dict) -> dict:
+    """Botones del aviso (Android y escritorio; en iPhone no existen y al pulsar se abre la app)."""
+    habit = n["kind"] == "habit"
+    done = "step" if n.get("step") else "done"
+    actions = [] if n.get("can_edit") is False else [{"action": done, "title": "Sumar 1" if n.get("step") else "Hecha"}]
+    actions.append({"action": "snooze", "title": "Posponer 1 h"})
+    extra = {"d": n["day"].isoformat()} if habit else {}
+    message["notification"]["actions"] = actions
+    message["notification"]["data"]["token"] = notice_token(
+        user, "habit" if habit else "task", n["task_id"], [a["action"] for a in actions], **extra)
+    return message
 
 
 def payload(title: str, body: str, url: str = "/", tag: Optional[str] = None) -> dict:
@@ -208,9 +250,14 @@ def send(db: Session, user_id: int, message: dict) -> int:
     return delivered
 
 
-def _message(n: dict, tz) -> dict:
+def _message(n: dict, tz, user: Optional[User] = None) -> dict:
+    message = _text(n, tz)
+    return _with_actions(message, user, n) if user and n["kind"] in ("reminder", "habit") else message
+
+
+def _text(n: dict, tz) -> dict:
     if n["kind"] == "assigned":
-        return payload("Nueva tarea asignada", n["title"] + (f" · {n['by']}" if n.get("by") else ""), "/tasks", f"vf-assigned-{n['task_id']}")
+        return payload("Nueva tarea asignada", n["title"] + (f" · {n['by']}" if n.get("by") else ""), f"/tasks?task={n['task_id']}", f"vf-assigned-{n['task_id']}")
     if n["kind"] == "habit":
         return payload("Rutina pendiente", n["title"], "/today", f"vf-habit-{n['task_id']}")
     if n["kind"] == "morning":
@@ -220,7 +267,7 @@ def _message(n: dict, tz) -> dict:
     due = n["due_date"]
     when = "Vence hoy o mañana" if n["all_day"] or not due else \
         "Vence a las " + (due if due.tzinfo else due.replace(tzinfo=timezone.utc)).astimezone(tz).strftime("%H:%M")
-    return payload(f"Recordatorio: {n['title']}", when, "/tasks", f"vf-task-{n['task_id']}")
+    return payload(f"Recordatorio: {n['title']}", when, f"/tasks?task={n['task_id']}", f"vf-task-{n['task_id']}")
 
 
 def push_notices(db: Session, now: datetime) -> int:
@@ -237,7 +284,7 @@ def push_notices(db: Session, now: datetime) -> int:
             # Se hace commit de las marcas antes de enviar: si el envío falla del todo, se deshacen
             sent = 0
             for n in notices:
-                sent += send(db, user.id, _message(n, tz)) > 0
+                sent += send(db, user.id, _message(n, tz, user)) > 0
             if not sent:
                 _unmark(db, notices)
             total += sent
@@ -250,7 +297,10 @@ def push_notices(db: Session, now: datetime) -> int:
 def _unmark(db: Session, notices: List[dict]) -> None:
     """Ningún dispositivo recibió los avisos: vuelven a quedar pendientes para la app o el próximo intento."""
     for n in notices:
-        if n["kind"] == "reminder":
+        if n.get("snoozed"):  # estaba pospuesto: sigue tocando avisar ahora
+            model = Habit if n["kind"] == "habit" else Task
+            db.query(model).filter(model.id == n["task_id"]).update({"snoozed_until": datetime.now(timezone.utc)})
+        elif n["kind"] == "reminder":
             db.query(Task).filter(Task.id == n["task_id"]).update({"reminder_sent_at": None})
         elif n["kind"] == "assigned":
             db.query(Task).filter(Task.id == n["task_id"]).update({"assigned_notified_at": None})

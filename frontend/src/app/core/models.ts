@@ -82,7 +82,10 @@ export interface Overview {
   spent_hours_week: number;
 }
 
-export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null; }
+export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null;
+  /** La misma notificación que llegaría con la app cerrada: título, texto, botones y datos para el service worker. */
+  push?: (NotificationOptions & { title: string }) | null;
+}
 export interface ImportResult { created: number; updated: number; skipped: number; errors: string[]; }
 
 export interface CalendarStatus { configured: boolean; connected: boolean; email?: string | null; auto_sync: boolean; calendar_id: string; }

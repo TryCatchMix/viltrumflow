@@ -21,6 +21,16 @@ export class NotificationService {
   readonly supported = typeof Notification !== 'undefined';
   readonly permission = signal<NotificationPermission>(this.supported ? Notification.permission : 'denied');
 
+  constructor() {
+    // Se respondió a un aviso desde la propia notificación: lo que haya en pantalla se vuelve a leer
+    navigator.serviceWorker?.addEventListener('message', e => {
+      if (e.data?.type !== 'vf-notice-answered') return;
+      this.api.tasksChanged.next();
+      this.api.xpChanged.next();
+      this.api.synced.next();
+    });
+  }
+
   start() {
     this.stop();
     this.poll();
@@ -41,10 +51,10 @@ export class NotificationService {
 
   private habit(r: Reminder) {
     this.toast.show(`Rutina pendiente: ${r.title}`, 'info', 12_000);
-    if (this.supported && Notification.permission === 'granted') {
+    this.system(r, () => {
       const n = new Notification('Rutina pendiente', { body: r.title, tag: `vf-habit-${r.task_id}` });
       n.onclick = () => { window.focus(); this.router.navigate(['/today']); n.close(); };
-    }
+    });
   }
 
   private morning(r: Reminder) {
@@ -74,6 +84,15 @@ export class NotificationService {
     }
   }
 
+  /** Notificación del sistema. Con el service worker activo lleva botones («Hecha», «Posponer 1 h»); si no, es la básica. */
+  private async system(r: Reminder, basic: () => void) {
+    if (!this.supported || Notification.permission !== 'granted') return;
+    const reg = r.push && navigator.serviceWorker?.controller ? await navigator.serviceWorker.ready.catch(() => null) : null;
+    if (!reg) return basic();
+    const { title, ...options } = r.push!;
+    await reg.showNotification(title, options).catch(() => basic());
+  }
+
   private notify(r: Reminder) {
     if (r.kind === 'assigned') return this.assigned(r);
     if (r.kind === 'habit') return this.habit(r);
@@ -83,9 +102,9 @@ export class NotificationService {
     const open = () => this.api.task(r.task_id).subscribe({ next: t => this.dialog.edit(t), error: () => {} });
     // Siempre queda el aviso dentro de la app; la notificación del sistema es un extra si hay permiso
     this.toast.show(`Recordatorio: ${r.title} (${when})`, 'info', 12_000);
-    if (this.supported && Notification.permission === 'granted') {
+    this.system(r, () => {
       const n = new Notification(`Recordatorio: ${r.title}`, { body: r.all_day ? 'Tarea de día completo' : `Vence ${when}`, tag: `vf-task-${r.task_id}` });
       n.onclick = () => { window.focus(); open(); n.close(); };
-    }
+    });
   }
 }

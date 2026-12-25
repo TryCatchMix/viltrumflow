@@ -462,6 +462,7 @@ class ReminderOut(Out):
     due_date: Optional[datetime] = None
     all_day: bool = True
     by: Optional[str] = None  # quién asignó la tarea; en el resumen de la mañana, la página a abrir
+    push: Optional[dict] = None  # la misma notificación con botones que llegaría por push, para mostrarla con la app abierta
 
 
 # ---------- Papelera ----------

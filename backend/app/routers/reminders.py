@@ -10,6 +10,7 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import User
 from ..services import notify
+from ..services.reminders import user_tz
 
 router = APIRouter()
 
@@ -24,7 +25,9 @@ def poll(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Avisos que toca mostrar ahora en la app abierta. Cada uno se entrega una sola vez (aquí o por push)."""
     notices = notify.gather(db, user, datetime.now(timezone.utc))
     db.commit()
-    return [schemas.ReminderOut(**n) for n in notices]
+    tz = user_tz(user)
+    return [schemas.ReminderOut(**{k: v for k, v in n.items() if k in schemas.ReminderOut.model_fields},
+                                push=notify._message(n, tz, user)["notification"]) for n in notices]
 
 
 @router.get("/morning")

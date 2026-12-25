@@ -2,7 +2,7 @@ import { Component, HostListener, OnDestroy, ViewChild, computed, inject, signal
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Subject, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
+import { Subject, debounceTime, distinctUntilChanged, finalize, of, switchMap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { AttachmentService } from '../core/attachment.service';
 import { OfflineService } from '../core/offline.service';
@@ -364,7 +364,8 @@ export class NotesComponent implements OnDestroy {
       if (this.note()?.id === temp) this.router.navigate(['/notes', real], { replaceUrl: true });
     });
     this.api.tasksChanged.pipe(takeUntilDestroyed()).subscribe(() => { const n = this.note(); if (n) this.loadLinked(n.id); });
-    addEventListener('online', this.onOnline);
+    // Al volver la red, envía lo que quedó pendiente de la nota abierta
+    this.offline.resume.pipe(takeUntilDestroyed()).subscribe(() => { const n = this.note(); if (n && n.id > 0) this.reconcile(n.id); });
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe(p => {
       const id = Number(p.get('id'));
       if (id) this.open(id);  // los ids negativos son notas creadas sin conexión
@@ -373,9 +374,7 @@ export class NotesComponent implements OnDestroy {
       .subscribe(r => this.results.set(r));
   }
 
-  ngOnDestroy() { this.flush(); this.offline.activeId = null; removeEventListener('online', this.onOnline); }
-  /** Al volver la red, envía lo que quedó pendiente de la nota abierta. */
-  private onOnline = () => { const n = this.note(); if (n && n.id > 0) this.reconcile(n.id); };
+  ngOnDestroy() { this.flush(); this.offline.activeId = null; }
   @HostListener('window:beforeunload') onUnload() { this.flush(); }
 
   private loadList(initial = false) {
@@ -499,12 +498,15 @@ export class NotesComponent implements OnDestroy {
    * versión sobre la que se escribió. Si cambió en otro dispositivo, lo local se guarda como copia aparte
    * y el editor pasa a mostrar la versión del servidor.
    */
+  private reconciling = false;
   private reconcile(id: number) {
     const draft = this.offline.get(id);
     if (!draft) return;
     if (!navigator.onLine) { if (this.note()?.id === id) this.status.set('Sin conexión · guardado en este dispositivo'); return; }
+    if (this.reconciling) return;  // dos envíos del mismo borrador a la vez harían pasar el segundo por un conflicto
+    this.reconciling = true;
     this.status.set('Guardando…');
-    this.api.updateNote(id, { content: draft.content, base_updated_at: draft.base }).subscribe({
+    this.api.updateNote(id, { content: draft.content, base_updated_at: draft.base }).pipe(finalize(() => (this.reconciling = false))).subscribe({
       next: saved => {
         this.offline.remove(id);
         if (this.note()?.id !== id) { this.loadList(); return; }
