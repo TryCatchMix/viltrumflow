@@ -127,6 +127,11 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
+class MfaRequired(BaseModel):
+    """La contraseña es correcta, pero falta el código: se canjea en /auth/login/2fa."""
+    mfa_token: str
+
+
 class AuthProviders(BaseModel):
     google: bool
 

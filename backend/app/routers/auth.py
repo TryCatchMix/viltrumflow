@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Union
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
@@ -76,7 +77,7 @@ def providers():
     return {"google": settings.google_login_configured}
 
 
-@router.post("/login", response_model=schemas.Token)
+@router.post("/login", response_model=Union[schemas.Token, schemas.MfaRequired])
 def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     ident = form.username.strip().lower()
     # Frena la fuerza bruta: por IP+usuario (adivinar una contraseña) y por IP (probar muchos usuarios)
@@ -93,6 +94,8 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
             ratelimit.hit(key)
         raise HTTPException(401, "Usuario o contraseña incorrectos", headers={"WWW-Authenticate": "Bearer"})
     ratelimit.clear(keys[0][0])
+    if user.totp_enabled:
+        return {"mfa_token": create_token(user.id, "mfa", timedelta(minutes=5), pv=password_version(user.hashed_password))}
     user.last_login = datetime.now(timezone.utc)
     db.commit()
     return create_token_pair(user.id, user.hashed_password)

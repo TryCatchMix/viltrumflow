@@ -33,6 +33,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Gastos** | Apuntar un gasto en segundos (también sin conexión), suscripciones y recibos que se anotan solos, aviso antes del cobro, categorías y presupuesto mensual |
 | **Dependencias y cronograma** | Tareas que esperan a otras del mismo proyecto, aviso al completar una bloqueada y cronograma (Gantt) por proyecto con barras que se arrastran |
 | **Informe de tiempo** | Horas por fechas, proyecto, tarea y etiqueta, sumando concentración, cronómetro y lo apuntado a mano; se descarga en CSV |
+| **Verificación en dos pasos** | Opcional: código de una app del móvil además de la contraseña, con códigos de recuperación |
 | **Contactos** | Cumpleaños en el calendario y con aviso previo, ideas de regalo, notas y recordatorio de con quién hace tiempo que no hablas; a mano o desde un archivo `.vcf` |
 | **Captura por voz** | Micrófono en Tareas, Hoy, Plan del día y Listas: «llamar al dentista mañana a las diez y media prioridad alta» |
 | **Plantillas de proyecto** | Proyectos con sus tareas y subtareas ya hechas («Mudanza», «Preparar un examen», «Viaje»…) y fechas relativas al día de inicio; guarda los tuyos como plantilla |
@@ -459,6 +460,13 @@ cascada eliminaría filas relacionadas); añadir o quitar columnas funciona sin 
 - **Recuperar contraseña**: «¿Has olvidado tu contraseña?» envía por email un enlace de un solo uso que caduca a los
   30 minutos. Necesita SMTP configurado; sin él, la pantalla lo indica.
 - **Cierre de sesiones**: cambiar o restablecer la contraseña invalida todas las sesiones abiertas en otros dispositivos.
+- **Verificación en dos pasos** (opcional, **Ajustes → Verificación en dos pasos**): además de la contraseña, un código de una app
+  como Google Authenticator, Aegis o Bitwarden. Al activarla se muestran 10 códigos de recuperación de un solo uso para entrar sin
+  el móvil. Tras 6 códigos fallidos hay que esperar 15 minutos. Al entrar con Google no se pide: esa cuenta tiene su propia protección.
+  - Las claves se guardan cifradas con `SECRET_KEY`. Si la cambias, los códigos de la app dejan de valer: entra con uno de
+    recuperación, desactívala y vuelve a activarla.
+  - Quien pierda el móvil y los códigos necesita a quien administra el servidor:
+    `docker compose -f docker-compose.prod.yml exec backend python -m app.disable_2fa <usuario>`
 
 ## Copias de seguridad
 
@@ -513,6 +521,7 @@ Todas las rutas cuelgan de `/api/v1` y, salvo registro e inicio de sesión, requ
 | Recurso | Rutas |
 | --- | --- |
 | Sesión | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` · `GET/PUT/DELETE /auth/me` · `POST /auth/change-password` · `GET /auth/providers` |
+| Verificación en dos pasos | `POST /auth/login/2fa` · `GET /auth/2fa` · `POST /auth/2fa/setup`, `/enable`, `/recovery-codes`, `/disable` |
 | Google (acceso) | `GET /auth/google/start` · `GET /auth/google/callback` · `POST /auth/google/exchange` · `POST /auth/google/link-ticket` · `DELETE /auth/google/link` |
 | Tareas | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` · `PATCH /tasks/{id}/move` · `/tasks/{id}/comments` |
 | Proyectos | `GET/POST /projects` · `GET/PUT/DELETE /projects/{id}` · `POST /projects/{id}/reschedule` · `GET/POST /projects/{id}/members` · `PUT/DELETE /projects/{id}/members/{user_id}` |

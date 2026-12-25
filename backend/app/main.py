@@ -10,7 +10,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import settings
 from .database import SessionLocal, check_db_connection, init_db
-from .routers import attachments, auth, calendar, contacts, expenses, goals, google_auth, mood, project_templates, day_plan, lists, game, habits, pomodoro, push, review, notes, projects, reminders, search, stats, tasks, timelog, trash
+from .routers import attachments, auth, calendar, contacts, expenses, goals, google_auth, mood, project_templates, day_plan, lists, game, habits, pomodoro, push, review, notes, projects, reminders, search, stats, tasks, timelog, trash, two_factor
 from datetime import datetime, timezone
 
 from .services import google_calendar as gcal
@@ -104,6 +104,7 @@ def health():
 
 P = settings.API_V1_STR
 app.include_router(auth.router, prefix=f"{P}/auth", tags=["Auth"])
+app.include_router(two_factor.router, prefix=f"{P}/auth", tags=["Auth"])
 app.include_router(google_auth.router, prefix=f"{P}/auth/google", tags=["Auth"])
 app.include_router(project_templates.router, prefix=f"{P}/project-templates", tags=["Projects"])
 app.include_router(projects.router, prefix=f"{P}/projects", tags=["Projects"])

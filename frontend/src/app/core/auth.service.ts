@@ -26,8 +26,17 @@ export class AuthService {
   login(username: string, password: string) {
     // El endpoint sigue OAuth2 «password»: application/x-www-form-urlencoded
     const body = new HttpParams().set('username', username).set('password', password);
-    return this.http.post<Token>(`${this.api}/login`, body).pipe(tap(t => this.store(t)));
+    return this.http.post<Token | { mfa_token: string }>(`${this.api}/login`, body).pipe(tap(t => { if ('access_token' in t) this.store(t); }));
   }
+  /** Segundo paso, solo si la cuenta tiene activada la verificación: código de la app o de recuperación. */
+  loginCode(mfa_token: string, code: string) { return this.http.post<Token>(`${this.api}/login/2fa`, { mfa_token, code }).pipe(tap(t => this.store(t))); }
+
+  // Verificación en dos pasos
+  twoFactor() { return this.http.get<{ enabled: boolean; recovery_left: number }>(`${this.api}/2fa`); }
+  setupTwoFactor(password: string) { return this.http.post<{ secret: string; uri: string; qr: string }>(`${this.api}/2fa/setup`, { password }); }
+  enableTwoFactor(code: string) { return this.http.post<{ recovery_codes: string[] }>(`${this.api}/2fa/enable`, { code }); }
+  renewRecoveryCodes(code: string) { return this.http.post<{ recovery_codes: string[] }>(`${this.api}/2fa/recovery-codes`, { code }); }
+  disableTwoFactor(code: string) { return this.http.post<void>(`${this.api}/2fa/disable`, { code }); }
 
   /** Una sola renovación en vuelo aunque fallen varias peticiones a la vez. */
   refresh(): Observable<Token> {

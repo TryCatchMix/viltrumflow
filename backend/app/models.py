@@ -51,6 +51,9 @@ class User(TimestampMixin, Base):
     # tienen una contraseña aleatoria que nadie conoce hasta que eligen una (password_set=False)
     google_sub: Mapped[Optional[str]] = mapped_column(String(255), unique=True, index=True)
     password_set: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Verificación en dos pasos: clave cifrada de la app de códigos. Hasta confirmarla no se pide (totp_enabled=False)
+    totp_secret: Mapped[Optional[str]] = mapped_column(String(255))
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(500))
     bio: Mapped[Optional[str]] = mapped_column(Text)
@@ -684,6 +687,16 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(String(100))
     user_agent: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RecoveryCode(Base):
+    """Huella de un código de recuperación de la verificación en dos pasos. Se borra al usarlo."""
+
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
 
 
 class UsedToken(Base):
