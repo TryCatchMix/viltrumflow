@@ -42,6 +42,7 @@
         "/api/v1/review/today",
         "/api/v1/mood**",
         "/api/v1/expenses**",
+        "/api/v1/contacts**",
         "/api/v1/game/profile",
         "/api/v1/game/wallet"
       ],

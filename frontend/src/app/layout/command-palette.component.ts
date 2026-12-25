@@ -94,6 +94,7 @@ export class CommandPaletteComponent {
           ? { icon: 'note', label: r.title, hint: r.snippet ?? 'Nota', run: () => this.router.navigate(['/notes', r.id]) }
           : r.kind === 'task'
             ? { icon: 'check', label: r.title, hint: STATUS_LABEL[r.snippet as Status] ?? 'Tarea', run: () => this.api.task(r.id).subscribe(t => this.dialog.edit(t)) }
+            : r.kind === 'contact' ? { icon: 'users', label: r.title, hint: r.snippet ?? 'Contacto', run: () => this.router.navigate(['/contacts', r.id]) }
             : { icon: 'folder', label: r.title, hint: 'Proyecto', run: () => this.router.navigate(['/tasks'], { queryParams: { project: r.id } }) });
         const cmds = this.commands.filter(c => fold(`${c.label} ${c.hint ?? ''}`).includes(fold(q)));
         const exact = results.some(r => r.kind === 'note' && r.title.toLowerCase() === q.toLowerCase());

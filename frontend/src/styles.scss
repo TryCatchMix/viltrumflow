@@ -108,7 +108,7 @@ button { cursor: pointer; }
 }
 textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
 select.input { padding-right: 4px; }
-label.field { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+label.field, div.field { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .muted { color: var(--text-3); }

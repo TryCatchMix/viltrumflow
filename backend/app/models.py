@@ -563,6 +563,51 @@ class Expense(TimestampMixin, Base):
     uid: Mapped[Optional[str]] = mapped_column(String(40))
 
 
+class Contact(TimestampMixin, Base):
+    """Persona cercana: cumpleaños, ideas de regalo y cada cuánto se quiere hablar con ella."""
+
+    __tablename__ = "contacts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    email: Mapped[str] = mapped_column(String(254), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    birth_day: Mapped[Optional[int]] = mapped_column(Integer)
+    birth_month: Mapped[Optional[int]] = mapped_column(Integer)
+    birth_year: Mapped[Optional[int]] = mapped_column(Integer)  # a menudo no se sabe
+    # Días de antelación del aviso (además del propio día); 0 = solo ese día, None = sin avisos
+    remind_days: Mapped[Optional[int]] = mapped_column(Integer)
+    early_reminded_for: Mapped[Optional[date]] = mapped_column(Date)
+    reminded_for: Mapped[Optional[date]] = mapped_column(Date)
+    every_days: Mapped[Optional[int]] = mapped_column(Integer)
+    every_since: Mapped[Optional[date]] = mapped_column(Date)  # desde cuándo se cuenta si aún no se ha hablado
+    last_talk_on: Mapped[Optional[date]] = mapped_column(Date)
+    talk_reminded_on: Mapped[Optional[date]] = mapped_column(Date)
+
+    gifts: Mapped[List["GiftIdea"]] = relationship(cascade="all, delete-orphan", order_by="GiftIdea.id")
+    talks: Mapped[List["ContactTalk"]] = relationship(cascade="all, delete-orphan", order_by="ContactTalk.day.desc(), ContactTalk.id.desc()")
+
+
+class GiftIdea(Base):
+    __tablename__ = "gift_ideas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(String(200))
+    given_on: Mapped[Optional[date]] = mapped_column(Date)  # ya regalado: se conserva para no repetir
+
+
+class ContactTalk(Base):
+    __tablename__ = "contact_talks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(String(300), default="")
+
+
 class XpEvent(Base):
     """Experiencia ganada. (kind, ref) es único: una misma tarea o check no puntúa dos veces."""
 

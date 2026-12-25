@@ -31,6 +31,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Resumen de la mañana** | Aviso a la hora elegida con las tareas de hoy, las atrasadas y las rutinas, que lleva a planificar el día |
 | **Listas reutilizables** | Compra, maleta, «antes de salir»…: marcar, quitar lo comprado o desmarcar todo, «lo de siempre» y listas compartidas |
 | **Gastos** | Apuntar un gasto en segundos (también sin conexión), suscripciones y recibos que se anotan solos, aviso antes del cobro, categorías y presupuesto mensual |
+| **Contactos** | Cumpleaños en el calendario y con aviso previo, ideas de regalo, notas y recordatorio de con quién hace tiempo que no hablas; a mano o desde un archivo `.vcf` |
 | **Captura por voz** | Micrófono en Tareas, Hoy, Plan del día y Listas: «llamar al dentista mañana a las diez y media prioridad alta» |
 | **Plantillas de proyecto** | Proyectos con sus tareas y subtareas ya hechas («Mudanza», «Preparar un examen», «Viaje»…) y fechas relativas al día de inicio; guarda los tuyos como plantilla |
 | **Objetivos a largo plazo** | Metas con fecha límite que agrupan proyectos, tareas, rutinas e hitos; avance, ritmo esperado y experiencia al cumplirlas |
@@ -279,6 +280,20 @@ En **Personal → Gastos**. Solo los ve su dueño: no hay gastos compartidos ni 
 
 La moneda (euro por defecto) y las categorías se cambian en *Ajustar*. Cambiar la moneda no convierte lo ya apuntado.
 
+## Contactos y cumpleaños
+
+En **Personal → Contactos**. Solo los ve su dueño y no se pide permiso a Google Contacts.
+
+- **Añadir**: a mano, o con **Importar .vcf** (el archivo que exporta la agenda del móvil). El archivo se lee en el navegador y
+  solo se envían las personas que marques. A quien ya esté con el mismo nombre se le completan los datos que falten, sin
+  cambiar los que tenía. Las fotos no se importan.
+- **Cumpleaños**: el año es opcional. Salen en el calendario, en el resumen de la mañana y con un aviso con la antelación que
+  elijas (7 días de serie) y otro el mismo día, desde las 9:00 de tu zona horaria. El 29 de febrero se celebra el 28 los años
+  que no son bisiestos.
+- **Ideas de regalo**: aparecen en el aviso previo; al marcarlas como regaladas se conservan para no repetir.
+- **Mantener el contacto**: elige cada cuánto quieres hablar con alguien y apunta cuándo habláis. Si pasa el plazo, avisa, y lo
+  recuerda otra vez a la semana.
+
 ## Captura por voz
 
 El botón de micrófono (en navegadores con reconocimiento de voz: Chrome, Edge, Android; Safari desde iOS 14.5) aparece
@@ -483,6 +498,7 @@ Todas las rutas cuelgan de `/api/v1` y, salvo registro e inicio de sesión, requ
 | Plantillas de proyecto | `GET/POST /project-templates` · `PUT/DELETE /project-templates/{id}` · `POST /project-templates/from-project/{id}` · `POST /project-templates/apply` |
 | Diario | `GET /mood` · `PUT/DELETE /mood/{día}` · `GET /mood/insights` |
 | Gastos | `GET /expenses?month=AAAA-MM` · `POST /expenses` · `PUT/DELETE /expenses/{id}` · `GET/POST /expenses/recurring` · `PUT/DELETE /expenses/recurring/{id}` · `POST /expenses/categories` · `PUT/DELETE /expenses/categories/{id}` |
+| Contactos | `GET/POST /contacts` · `GET/PUT/DELETE /contacts/{id}` · `GET /contacts/birthdays?start=&end=` · `POST /contacts/import` · `POST /contacts/{id}/gifts` · `PUT/DELETE /contacts/gifts/{id}` · `POST /contacts/{id}/talks` · `DELETE /contacts/talks/{id}` |
 | Objetivos | `GET/POST /goals` · `GET/PUT/DELETE /goals/{id}` · `POST /goals/{id}/complete` · `POST /goals/{id}/reopen` · `POST /goals/{id}/milestones` · `PUT/DELETE /goals/milestones/{id}` · `POST /goals/{id}/links` · `DELETE /goals/{id}/links/{kind}/{ref_id}` · `GET /goals/for/{kind}/{ref_id}` |
 | Misiones y recompensas | `GET /game/wallet` · `POST /game/freezes/buy` · `GET /game/missions` · `POST /game/missions/{key}/claim` · `GET/POST /game/rewards` · `PUT/DELETE /game/rewards/{id}` · `POST /game/rewards/{id}/redeem` · `GET /game/coins/history` · `DELETE /game/coins/{id}` |
 | Papelera | `GET/DELETE /trash` · `POST /trash/{note\|task}/{id}/restore` · `DELETE /trash/{note\|task}/{id}` |

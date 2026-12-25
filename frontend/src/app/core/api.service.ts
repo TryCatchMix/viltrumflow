@@ -7,7 +7,7 @@ import { uid } from './money';
 import { isOffline } from './util';
 import { environment } from '../../environments/environment';
 import {
-  Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
+  BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
   CalendarEvent, CalendarInfo, CalendarStatus, ChecklistItem, Mention, NoteVersion, Comment, Graph, ImportResult, Member, Note, NoteSummary, Overview, Project,
   Reminder, Role, SearchResult, TrashItem, Status, TagCount, Task, TaskInput,
 } from './models';
@@ -311,6 +311,20 @@ export class ApiService {
   createExpenseCategory(data: { name: string; emoji: string }) { return this.e(this.http.post<ExpenseCategory>(`${this.base}/expenses/categories`, data)); }
   updateExpenseCategory(id: number, data: { name: string; emoji: string }) { return this.e(this.http.put<ExpenseCategory>(`${this.base}/expenses/categories/${id}`, data)); }
   deleteExpenseCategory(id: number) { return this.e(this.http.delete<void>(`${this.base}/expenses/categories/${id}`)); }
+
+  // Contactos
+  contacts() { return this.http.get<Contact[]>(`${this.base}/contacts`); }
+  contact(id: number) { return this.http.get<ContactDetail>(`${this.base}/contacts/${id}`); }
+  createContact(data: ContactInput) { return this.http.post<ContactDetail>(`${this.base}/contacts`, data); }
+  updateContact(id: number, data: ContactInput) { return this.http.put<ContactDetail>(`${this.base}/contacts/${id}`, data); }
+  deleteContact(id: number) { return this.http.delete<void>(`${this.base}/contacts/${id}`); }
+  importContacts(contacts: ContactImport[]) { return this.http.post<{ created: number; updated: number; skipped: number }>(`${this.base}/contacts/import`, { contacts }); }
+  birthdays(start: string, end: string) { return this.http.get<BirthdayEvent[]>(`${this.base}/contacts/birthdays`, { params: params({ start, end }) }); }
+  addGift(contactId: number, text: string) { return this.http.post<ContactDetail>(`${this.base}/contacts/${contactId}/gifts`, { text }); }
+  giveGift(id: number, given: boolean) { return this.http.put<ContactDetail>(`${this.base}/contacts/gifts/${id}`, { given }); }
+  deleteGift(id: number) { return this.http.delete<ContactDetail>(`${this.base}/contacts/gifts/${id}`); }
+  addTalk(contactId: number, data: { day?: string; note?: string }) { return this.http.post<ContactDetail>(`${this.base}/contacts/${contactId}/talks`, data); }
+  deleteTalk(id: number) { return this.http.delete<ContactDetail>(`${this.base}/contacts/talks/${id}`); }
 
   // Objetivos a largo plazo
   goals(status: GoalStatus | 'all' = 'active') { return this.http.get<Goal[]>(`${this.base}/goals`, { params: params({ status }) }); }

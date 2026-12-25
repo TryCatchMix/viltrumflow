@@ -43,6 +43,7 @@ export const SECTIONS: NavSection[] = [
   {
     id: 'personal', label: 'Personal', links: [
       { path: '/expenses', icon: 'wallet', label: 'Gastos', hint: 'dinero, suscripciones y recibos' },
+      { path: '/contacts', icon: 'users', label: 'Contactos', hint: 'cumpleaños, regalos y personas' },
     ],
   },
 ];

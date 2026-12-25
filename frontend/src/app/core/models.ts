@@ -70,7 +70,7 @@ export interface GraphEdge { source: string; target: string; kind: 'link' | 'tag
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; }
 export interface TagCount { tag: string; count: number; }
 export interface ChecklistItem { note_id: number; note_title: string; line: number; text: string; checked: boolean; }
-export interface SearchResult { kind: 'note' | 'task' | 'project'; id: number; title: string; snippet?: string | null; }
+export interface SearchResult { kind: 'note' | 'task' | 'project' | 'contact'; id: number; title: string; snippet?: string | null; }
 
 export interface DayPoint { date: string; created: number; completed: number; open: number; }
 export interface Overview {
@@ -83,7 +83,7 @@ export interface Overview {
   spent_hours_week: number;
 }
 
-export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning' | 'expense'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null;
+export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning' | 'expense' | 'birthday' | 'contact'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null;
   /** La misma notificación que llegaría con la app cerrada: título, texto, botones y datos para el service worker. */
   push?: (NotificationOptions & { title: string }) | null;
 }
@@ -113,6 +113,24 @@ export interface RecurringExpense {
   is_paused: boolean; remind_days: number | null; finished: boolean; monthly_cents: number;
 }
 export type RecurringInput = Partial<Omit<RecurringExpense, 'id' | 'finished' | 'monthly_cents'>>;
+
+// ---------- Contactos ----------
+export interface Birthday { day: number; month: number; year: number | null; }
+export interface Contact {
+  id: number; name: string; phone: string; email: string; birthday: Birthday | null;
+  next_birthday: string | null; days_left: number | null; turns: number | null; remind_days: number | null;
+  every_days: number | null; last_talk_on: string | null; talk_due_on: string | null; talk_due: boolean; ideas: number;
+}
+export interface ContactDetail extends Contact {
+  notes: string; gifts: { id: number; text: string; given_on: string | null }[]; talks: { id: number; day: string; note: string }[];
+}
+export type ContactInput = Partial<Pick<ContactDetail, 'name' | 'phone' | 'email' | 'birthday' | 'notes' | 'remind_days' | 'every_days'>>;
+export interface ContactImport { name: string; phone: string; email: string; birthday: Birthday | null; }
+export interface BirthdayEvent { contact_id: number; name: string; day: string; turns: number | null; }
+export const EVERY_OPTIONS: { days: number; label: string }[] = [
+  { days: 7, label: 'Cada semana' }, { days: 14, label: 'Cada 2 semanas' }, { days: 30, label: 'Cada mes' }, { days: 60, label: 'Cada 2 meses' },
+  { days: 90, label: 'Cada 3 meses' }, { days: 180, label: 'Cada 6 meses' }, { days: 365, label: 'Cada año' },
+];
 
 export interface ImportResult { created: number; updated: number; skipped: number; errors: string[]; }
 

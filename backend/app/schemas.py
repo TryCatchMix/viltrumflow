@@ -445,7 +445,7 @@ class ChecklistConvert(BaseModel):
 
 
 class SearchResult(BaseModel):
-    kind: Literal["note", "task", "project"]
+    kind: Literal["note", "task", "project", "contact"]
     id: int
     title: str
     snippet: Optional[str] = None
@@ -460,7 +460,7 @@ class ImportResult(BaseModel):
 
 # ---------- Recordatorios ----------
 class ReminderOut(Out):
-    kind: Literal["reminder", "assigned", "habit", "mood", "morning", "expense"] = "reminder"
+    kind: Literal["reminder", "assigned", "habit", "mood", "morning", "expense", "birthday", "contact"] = "reminder"
     task_id: int
     title: str
     due_date: Optional[datetime] = None

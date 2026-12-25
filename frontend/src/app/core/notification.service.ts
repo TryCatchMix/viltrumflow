@@ -108,6 +108,8 @@ export class NotificationService {
     if (r.kind === 'mood') return this.mood(r);
     if (r.kind === 'morning') return this.morning(r);
     if (r.kind === 'expense') return this.simple(r, 'Próximo cobro', '/expenses');
+    if (r.kind === 'birthday') return this.simple(r, 'Cumpleaños 🎂', `/contacts/${r.task_id}`);
+    if (r.kind === 'contact') return this.simple(r, 'Mantener el contacto', '/contacts');
     const when = r.all_day || !r.due_date ? 'vence hoy o mañana' : `a las ${TIME.format(new Date(r.due_date))}`;
     const open = () => this.api.task(r.task_id).subscribe({ next: t => this.dialog.edit(t), error: () => {} });
     // Siempre queda el aviso dentro de la app; la notificación del sistema es un extra si hay permiso
