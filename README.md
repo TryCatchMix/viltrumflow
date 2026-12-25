@@ -34,6 +34,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Dependencias y cronograma** | Tareas que esperan a otras del mismo proyecto, aviso al completar una bloqueada y cronograma (Gantt) por proyecto con barras que se arrastran |
 | **Informe de tiempo** | Horas por fechas, proyecto, tarea y etiqueta, sumando concentración, cronómetro y lo apuntado a mano; se descarga en CSV |
 | **Verificación en dos pasos** | Opcional: código de una app del móvil además de la contraseña, con códigos de recuperación |
+| **Tienda** | Temas de color, insignias y marcos para el avatar, con las monedas que se ganan |
 | **Contactos** | Cumpleaños en el calendario y con aviso previo, ideas de regalo, notas y recordatorio de con quién hace tiempo que no hablas; a mano o desde un archivo `.vcf` |
 | **Captura por voz** | Micrófono en Tareas, Hoy, Plan del día y Listas: «llamar al dentista mañana a las diez y media prioridad alta» |
 | **Plantillas de proyecto** | Proyectos con sus tareas y subtareas ya hechas («Mudanza», «Preparar un examen», «Viaje»…) y fechas relativas al día de inicio; guarda los tuyos como plantilla |
@@ -365,6 +366,17 @@ En **Misiones** (menú lateral):
 - **Recompensas propias**: premios que te pones tú («una tarde libre», «comprarme el libro») con un precio en monedas;
   pueden repetirse o ser de una sola vez. Un canje se puede deshacer desde el historial de movimientos.
 
+## Tienda
+
+En **Progreso → Tienda** se cambian monedas por adornos. No se vende nada que cambie lo que la aplicación puede hacer.
+
+- **Temas de color** (acento de toda la aplicación, en claro y oscuro), **insignias** (en lugar de la inicial) y **marcos** del avatar.
+  Insignias y marcos también los ve quien comparte un proyecto contigo.
+- **Probar** los enseña sin gastar nada, hasta salir de la tienda. Al comprar uno queda puesto; se cambian o se quitan cuando se quiera.
+- Las compras no se devuelven y salen en los movimientos de monedas.
+- Para añadir artículos: nombre y precio en `backend/app/services/shop.py`, y el dibujo en `frontend/src/app/core/cosmetics.ts` (los
+  temas, también en `styles.scss`). Una prueba avisa si a alguno le falta el dibujo.
+
 ## Recordatorios y email
 
 - **Con la app cerrada (Web Push)**: en *Ajustes → Recordatorios y avisos → Avisos con la app cerrada* pulsa
@@ -528,6 +540,7 @@ Todas las rutas cuelgan de `/api/v1` y, salvo registro e inicio de sesión, requ
 | Rutinas | `GET/POST /habits` · `PUT/DELETE /habits/{id}` · `GET /habits/day` · `PUT /habits/{id}/check` · `GET /habits/stats` |
 | Avisos push y revisión | `GET /push/key` · `POST /push/subscribe` · `POST /push/unsubscribe` · `POST /push/test` · `POST /push/action` · `GET/PUT /review` · `POST /review/complete` · `GET /review/today` · `PUT /review/goal` |
 | Pomodoro y progreso | `GET/PUT /pomodoro/settings` · `POST /pomodoro/sessions` · `GET /pomodoro/stats` · `GET /game/profile` · `GET /game/history` |
+| Tienda | `GET /game/shop` · `POST /game/shop/{id}/buy` · `PUT /game/shop/wearing` |
 | Plan del día | `GET /day-plan` · `PUT /day-plan/{día}` · `POST /day-plan/{día}/close` · `GET /reminders/morning` |
 | Listas | `GET/POST /lists` · `GET/PUT/DELETE /lists/{id}` · `POST /lists/{id}/items` · `PATCH/DELETE /lists/items/{id}` · `POST /lists/{id}/uncheck-all` · `POST /lists/{id}/clear-checked` · `POST /lists/{id}/members` · `DELETE /lists/{id}/members/{usuario}` |
 | Plantillas de proyecto | `GET/POST /project-templates` · `PUT/DELETE /project-templates/{id}` · `POST /project-templates/from-project/{id}` · `POST /project-templates/apply` |

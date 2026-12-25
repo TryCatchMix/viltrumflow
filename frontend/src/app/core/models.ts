@@ -26,6 +26,7 @@ export interface User {
   bio?: string | null; theme: 'light' | 'dark' | 'auto'; language: string; timezone: string;
   email_reminders: boolean; daily_digest: boolean; digest_hour: number; mood_reminder: boolean; mood_reminder_hour: number; morning_summary: boolean; morning_summary_hour: number;
   currency: string; monthly_budget_cents?: number | null; created_at: string; last_login?: string | null;
+  skin?: string | null; emblem?: string | null; frame?: string | null;
   has_password: boolean; google_linked: boolean;
 }
 export interface Token { access_token: string; refresh_token: string; token_type: string; }
@@ -37,7 +38,7 @@ export interface Project {
 }
 export type Role = 'owner' | 'editor' | 'viewer';
 export const ROLE_LABEL: Record<Role, string> = { owner: 'Propietario', editor: 'Puede editar', viewer: 'Solo lectura' };
-export interface Member { user_id: number; username: string; name: string; role: Role; }
+export interface Member { user_id: number; username: string; name: string; role: Role; emblem?: string | null; frame?: string | null; }
 export interface TrashItem { kind: 'note' | 'task'; id: number; title: string; detail?: string | null; deleted_at: string; purge_at: string; }
 
 export interface Subtask { id: number; title: string; status: Status; }
@@ -232,7 +233,10 @@ export interface Mission {
 }
 export interface Missions { week_start: string; week_end: string; missions: Mission[]; chest_claimed: boolean; }
 export interface RewardItem { id: number; title: string; cost: number; emoji: string; repeatable: boolean; is_archived: boolean; times_redeemed: number; available: boolean; }
-export interface CoinEntry { id: number; amount: number; reason: 'mission' | 'chest' | 'reward' | 'freeze'; detail: string; created_at: string; }
+export type ItemKind = 'skin' | 'emblem' | 'frame';
+export interface ShopItem { id: string; kind: ItemKind; name: string; price: number; owned: boolean; }
+export interface Shop { items: ShopItem[]; wearing: Record<ItemKind, string | null>; coins: number; }
+export interface CoinEntry { id: number; amount: number; reason: 'mission' | 'chest' | 'reward' | 'freeze' | 'shop'; detail: string; created_at: string; }
 
 // ---------- Objetivos a largo plazo ----------
 export type GoalStatus = 'active' | 'done' | 'archived';

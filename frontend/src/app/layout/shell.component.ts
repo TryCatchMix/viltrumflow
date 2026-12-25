@@ -11,6 +11,7 @@ import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/toast.service';
 import { GameService } from '../core/game.service';
 import { PHASE_LABEL, PomodoroService } from '../core/pomodoro.service';
+import { AvatarComponent } from '../shared/avatar.component';
 import { IconComponent } from '../shared/icon.component';
 import { RankInsigniaComponent } from '../shared/rank-insignia.component';
 import { TaskDialogComponent } from '../shared/task-dialog.component';
@@ -28,7 +29,7 @@ function readCollapsed(): string[] {
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, CommandPaletteComponent, TaskDialogComponent, RankInsigniaComponent],
+  imports: [AvatarComponent, RouterOutlet, RouterLink, RouterLinkActive, IconComponent, CommandPaletteComponent, TaskDialogComponent, RankInsigniaComponent],
   template: `
   <div class="shell" [class.nav-open]="navOpen()">
     <nav class="sidebar" aria-label="Navegación principal">
@@ -69,7 +70,7 @@ function readCollapsed(): string[] {
       <button class="btn primary new" (click)="dialog.create()"><app-icon name="plus" /> Nueva tarea</button>
       <div class="user row">
         <a class="row me truncate" routerLink="/settings" title="Ajustes">
-          <span class="avatar">{{ initial() }}</span>
+          <app-avatar [name]="auth.user()?.full_name || auth.user()?.username || '?'" [emblem]="auth.user()?.emblem" [frame]="auth.user()?.frame" [size]="auth.user()?.frame ? 28 : 24" />
           <span class="truncate">{{ auth.user()?.full_name || auth.user()?.username }}</span>
         </a>
         <button class="btn ghost icon sm" (click)="theme.toggle()" [title]="theme.effective() === 'dark' ? 'Tema claro' : 'Tema oscuro'">
@@ -140,7 +141,6 @@ function readCollapsed(): string[] {
     @keyframes pop { from { transform: scale(.9); opacity: 0; } }
     .user { border-top: 1px solid var(--border); padding-top: 10px; gap: 2px; }
     .me { flex: 1; color: var(--text); font-weight: 500; padding: 2px 4px; border-radius: var(--radius-sm); &:hover { background: var(--surface-2); text-decoration: none; } }
-    .avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-3); display: grid; place-content: center; font-size: 12px; font-weight: 600; flex: none; }
     main { flex: 1; min-width: 0; overflow-y: auto; position: relative; display: flex; flex-direction: column; }
     .offline { display: flex; align-items: center; gap: 8px; padding: 7px 16px; font-size: 13px; background: color-mix(in srgb, var(--warning) 16%, var(--surface)); border-bottom: 1px solid var(--border); flex: none;
       &.sync { background: var(--accent-soft); } }
@@ -197,16 +197,16 @@ export class ShellComponent implements OnInit, OnDestroy {
     const path = this.url().split(/[?#]/)[0];
     return s.links.filter(l => path === l.path || path.startsWith(l.path + '/'));
   }
-  initial = () => (this.auth.user()?.full_name || this.auth.user()?.username || '?').charAt(0).toUpperCase();
 
   // El layout solo se destruye al cerrar sesión: el siguiente usuario no debe heredar nivel ni reloj
   private warmTimer?: ReturnType<typeof setTimeout>;
-  ngOnDestroy() { clearTimeout(this.warmTimer); this.notifications.stop(); this.game.reset(); this.pomodoro.clear(); }
+  ngOnDestroy() { clearTimeout(this.warmTimer); this.notifications.stop(); this.game.reset(); this.pomodoro.clear(); this.theme.setSkin(null); }
 
   ngOnInit() {
     // Un 401 aquí ya lo gestiona el interceptor (renueva o cierra sesión)
     this.auth.loadUser().subscribe({
       next: u => {
+        this.theme.setSkin(u.skin ?? null);
         // La zona horaria del navegador decide a qué hora local llegan recordatorios y resumen diario
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (tz && tz !== u.timezone) this.auth.updateProfile({ timezone: tz }).subscribe({ error: () => {} });

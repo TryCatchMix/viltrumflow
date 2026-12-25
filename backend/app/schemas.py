@@ -118,6 +118,9 @@ class UserOut(ORM):
     created_at: datetime
     last_login: Optional[datetime] = None
     has_password: bool = True
+    skin: Optional[str] = None
+    emblem: Optional[str] = None
+    frame: Optional[str] = None
     google_linked: bool = False
 
 
@@ -202,6 +205,8 @@ class MemberOut(BaseModel):
     username: str
     name: str
     role: Literal["owner", "editor", "viewer"]
+    emblem: Optional[str] = None
+    frame: Optional[str] = None
 
 
 # ---------- Tareas ----------

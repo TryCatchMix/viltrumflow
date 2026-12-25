@@ -115,8 +115,11 @@ def reschedule(project_id: int, user: User = Depends(get_current_user), db: Sess
 
 # ---------- Compartir ----------
 def _members(p: Project) -> List[schemas.MemberOut]:
-    out = [schemas.MemberOut(user_id=p.owner.id, username=p.owner.username, name=_name(p.owner), role="owner")]
-    out += [schemas.MemberOut(user_id=m.user.id, username=m.user.username, name=_name(m.user), role=m.role)
+    def one(u: User, role: str):
+        return schemas.MemberOut(user_id=u.id, username=u.username, name=_name(u), role=role, emblem=u.emblem, frame=u.frame)
+
+    out = [one(p.owner, "owner")]
+    out += [one(m.user, m.role)
             for m in sorted(p.members, key=lambda m: _name(m.user).lower())]
     return out
 

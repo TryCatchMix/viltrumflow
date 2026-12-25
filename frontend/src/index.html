@@ -17,6 +17,8 @@
         var t = localStorage.getItem('vf-theme') || 'auto';
         if (t === 'auto') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', t);
+        var s = localStorage.getItem('vf-skin');
+        if (s) document.documentElement.setAttribute('data-skin', s);
       } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
     })();
   </script>

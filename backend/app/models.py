@@ -85,6 +85,10 @@ class User(TimestampMixin, Base):
     last_morning_summary_on: Mapped[Optional[date]] = mapped_column(Date)
     streak_freezes: Mapped[int] = mapped_column(Integer, default=0)
     freezes_checked_on: Mapped[Optional[date]] = mapped_column(Date)
+    # Adornos de la tienda que lleva puestos (services/shop.py); None = los de siempre
+    skin: Mapped[Optional[str]] = mapped_column(String(30))
+    emblem: Mapped[Optional[str]] = mapped_column(String(30))
+    frame: Mapped[Optional[str]] = mapped_column(String(30))
     # Gastos: moneda en la que se muestran y tope mensual opcional
     currency: Mapped[str] = mapped_column(String(3), default="EUR")
     monthly_budget_cents: Mapped[Optional[int]] = mapped_column(Integer)
@@ -376,10 +380,22 @@ class CoinEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     amount: Mapped[int] = mapped_column(Integer)
-    reason: Mapped[str] = mapped_column(String(20))  # mission | chest | reward | freeze
+    reason: Mapped[str] = mapped_column(String(20))  # mission | chest | reward | freeze | shop
     ref: Mapped[str] = mapped_column(String(60), default="")
     detail: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class OwnedItem(Base):
+    """Adorno comprado en la tienda."""
+
+    __tablename__ = "owned_items"
+    __table_args__ = (UniqueConstraint("user_id", "item", name="uq_owned_item"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    item: Mapped[str] = mapped_column(String(30))
+    bought_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Reward(Base):

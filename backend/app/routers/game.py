@@ -1,15 +1,17 @@
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import String, cast, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user
-from ..models import CoinEntry, Habit, HabitCheck, HabitFreeze, PomodoroSession, Reward, Task, User, WeeklyMission, XpEvent
-from ..services import economy, game, missions as mission_service
+from ..models import CoinEntry, Habit, HabitCheck, HabitFreeze, OwnedItem, PomodoroSession, Reward, Task, User, WeeklyMission, XpEvent
+from ..services import economy, game, missions as mission_service, shop
 from ..services.reminders import user_tz
 from .habits import MAX_FREEZES, apply_freezes, best_streak, checks_by_habit, done_days, frozen_by_habit, local_today, week_start
 
@@ -139,6 +141,60 @@ def undo_redemption(entry_id: int, user: User = Depends(get_current_user), db: S
         raise HTTPException(404, "Canje no encontrado")
     db.delete(e)
     db.commit()
+
+
+# ---------- Tienda ----------
+def _shop(db: Session, user: User) -> dict:
+    owned = {i for (i,) in db.query(OwnedItem.item).filter(OwnedItem.user_id == user.id)}
+    return {"items": [{"id": i, "kind": x.kind, "name": x.name, "price": x.price, "owned": i in owned} for i, x in shop.CATALOG.items()],
+            "wearing": {k: getattr(user, k) for k in shop.KINDS}, "coins": economy.balance(db, user.id)}
+
+
+@router.get("/shop")
+def get_shop(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _shop(db, user)
+
+
+@router.post("/shop/{item_id}/buy")
+def buy_item(item_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Compra un adorno y se lo pone."""
+    item = shop.CATALOG.get(item_id)
+    if not item:
+        raise HTTPException(404, "Ese artículo no existe")
+    # De una en una por persona: dos compras a la vez no pueden gastar las mismas monedas
+    db.query(User.id).filter(User.id == user.id).with_for_update().one()
+    if db.query(OwnedItem.id).filter(OwnedItem.user_id == user.id, OwnedItem.item == item_id).first():
+        raise HTTPException(409, "Ya lo tienes")
+    if economy.balance(db, user.id) < item.price:
+        raise HTTPException(409, "No tienes monedas suficientes")
+    db.add(OwnedItem(user_id=user.id, item=item_id))
+    db.add(CoinEntry(user_id=user.id, amount=-item.price, reason="shop", ref=item_id, detail=item.name))
+    setattr(user, item.kind, item_id)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Ya lo tienes")
+    return _shop(db, user)
+
+
+class WearIn(BaseModel):
+    kind: Literal["skin", "emblem", "frame"]
+    item: Optional[str] = Field(None, max_length=30)
+
+
+@router.put("/shop/wearing")
+def wear(data: WearIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ponerse un adorno que ya se tiene, o quitárselo (item = null)."""
+    if data.item is not None:
+        item = shop.CATALOG.get(data.item)
+        if not item or item.kind != data.kind:
+            raise HTTPException(404, "Ese artículo no existe")
+        if not db.query(OwnedItem.id).filter(OwnedItem.user_id == user.id, OwnedItem.item == data.item).first():
+            raise HTTPException(409, "Primero tienes que comprarlo")
+    setattr(user, data.kind, data.item)
+    db.commit()
+    return _shop(db, user)
 
 
 # ---------- Misiones semanales ----------

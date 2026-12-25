@@ -87,7 +87,7 @@ export class GraphComponent implements AfterViewInit, OnDestroy {
   constructor() {
     const focus = this.route.snapshot.queryParamMap.get('focus');
     if (focus) this.focusId = 'n' + focus;
-    effect(() => { this.theme.effective(); setTimeout(() => { this.readColors(); this.draw(); }); });
+    effect(() => { this.theme.effective(); this.theme.shown(); setTimeout(() => { this.readColors(); this.draw(); }); });
   }
 
   ngAfterViewInit() {

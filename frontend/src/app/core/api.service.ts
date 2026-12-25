@@ -8,7 +8,7 @@ import { ToastService } from './toast.service';
 import { Cancelled, isOffline, quoteList, waitingFor } from './util';
 import { environment } from '../../environments/environment';
 import {
-  TimeEntryInput, TimeQuery, TimeReport, BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
+  ItemKind, Shop, TimeEntryInput, TimeQuery, TimeReport, BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
   CalendarEvent, CalendarInfo, CalendarStatus, ChecklistItem, Mention, NoteVersion, Comment, Graph, ImportResult, Member, Note, NoteSummary, Overview, Project,
   Reminder, Role, SearchResult, TrashItem, Status, TagCount, Task, TaskInput,
 } from './models';
@@ -388,6 +388,9 @@ export class ApiService {
   // Misiones, monedas y recompensas
   wallet() { return this.http.get<Wallet>(`${this.base}/game/wallet`); }
   buyFreeze() { return this.http.post<Wallet>(`${this.base}/game/freezes/buy`, null).pipe(tap(() => this.xpChanged.next())); }
+  shop() { return this.http.get<Shop>(`${this.base}/game/shop`); }
+  buyItem(id: string) { return this.http.post<Shop>(`${this.base}/game/shop/${id}/buy`, null); }
+  wearItem(kind: ItemKind, item: string | null) { return this.http.put<Shop>(`${this.base}/game/shop/wearing`, { kind, item }); }
   missions() { return this.http.get<Missions>(`${this.base}/game/missions`); }
   claimMission(key: string) {
     return this.http.post<{ xp_gained: number; coins_gained: number; chest: boolean; wallet: Wallet }>(`${this.base}/game/missions/${key}/claim`, null)

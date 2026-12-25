@@ -36,6 +36,7 @@ export const SECTIONS: NavSection[] = [
     id: 'progress', label: 'Progreso', links: [
       { path: '/goals', icon: 'mountain', label: 'Objetivos', hint: 'metas a largo plazo' },
       { path: '/missions', icon: 'flag', label: 'Misiones', hint: 'retos, monedas y recompensas' },
+      { path: '/shop', icon: 'gift', label: 'Tienda', hint: 'temas de color, insignias y marcos con monedas' },
       { path: '/progress', icon: 'shield', label: 'Nivel y logros', hint: 'progreso, experiencia y rangos' },
       { path: '/time', icon: 'clock', label: 'Informe de tiempo', hint: 'horas por proyecto, etiqueta y tarea' },
       { path: '/review', icon: 'history', label: 'Revisión semanal', hint: 'balance y metas de la semana' },
