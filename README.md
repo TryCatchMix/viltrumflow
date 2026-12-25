@@ -48,7 +48,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Proyectos compartidos** | Invita a otros usuarios como editores o con solo lectura, asigna tareas a un responsable y recibe aviso cuando te asignan una |
 | **Papelera** | Las notas y tareas eliminadas se pueden restaurar durante 30 días |
 | **Sin conexión** | Instalable como aplicación (PWA): se abre sin red, muestra lo ya consultado y permite seguir escribiendo notas |
-| **General** | Buscador y comandos con `Ctrl/⌘ + K`, tema claro/oscuro, diseño adaptable a móvil |
+| **General** | Menú por secciones plegables, buscador y comandos con `Ctrl/⌘ + K` (llega a cualquier pantalla), tema claro/oscuro, diseño adaptable a móvil |
 
 ## Puesta en marcha
 
@@ -91,6 +91,12 @@ Pruebas de navegador (Playwright), contra la build de producción. Arrancan sola
 cd frontend
 npx playwright install chromium   # solo la primera vez
 npm run e2e                       # compila y ejecuta; `npm run e2e:only` reutiliza la build
+```
+
+`E2E_SLOT` da a cada proceso sus propios puertos y base de datos, para repartirlas y que tarden menos:
+
+```bash
+for i in 0 1 2 3; do E2E_SLOT=$i npx playwright test --shard=$((i+1))/4 & done; wait
 ```
 
 Cada push y cada pull request ejecutan en GitHub Actions los tests del backend (SQLite y PostgreSQL), las

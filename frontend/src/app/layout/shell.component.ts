@@ -3,6 +3,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { SwUpdate } from '@angular/service-worker';
+import { HOME, NavLink, NavSection, SECTIONS, TRASH } from '../core/nav';
 import { NotificationService } from '../core/notification.service';
 import { OfflineService } from '../core/offline.service';
 import { PushService } from '../core/push.service';
@@ -16,6 +17,14 @@ import { TaskDialogComponent } from '../shared/task-dialog.component';
 import { TaskDialogService } from '../shared/task-dialog.service';
 import { CommandPaletteComponent } from './command-palette.component';
 
+const COLLAPSED_KEY = 'vf-nav-collapsed';
+function readCollapsed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+}
+
 @Component({
   selector: 'app-shell',
   standalone: true,
@@ -28,12 +37,20 @@ import { CommandPaletteComponent } from './command-palette.component';
         <app-icon name="search" [size]="14" /> <span>Buscar…</span> <kbd>{{ mod }}K</kbd>
       </button>
       <div class="links">
-        @for (l of links; track l.path) {
-          <a [routerLink]="l.path" routerLinkActive="active"><app-icon [name]="l.icon" /> {{ l.label }}</a>
-          @if (l.gap) { <hr /> }
+        <a [routerLink]="home.path" routerLinkActive="active"><app-icon [name]="home.icon" /> {{ home.label }}</a>
+        @for (s of sections; track s.id) {
+          <button type="button" class="section" (click)="toggleSection(s.id)" [attr.aria-expanded]="!collapsed().has(s.id)" [attr.aria-controls]="'nav-' + s.id">
+            {{ s.label }}<app-icon [name]="collapsed().has(s.id) ? 'right' : 'down'" [size]="13" />
+          </button>
+          <div class="group" [id]="'nav-' + s.id">
+            @for (l of visible(s); track l.path) {
+              <a [routerLink]="l.path" routerLinkActive="active"><app-icon [name]="l.icon" /> {{ l.label }}</a>
+            }
+          </div>
         }
+        <hr />
+        <a [routerLink]="trash.path" routerLinkActive="active"><app-icon [name]="trash.icon" /> {{ trash.label }}</a>
       </div>
-      <span class="spacer"></span>
       @if (pomodoro.active()) {
         <a class="pomo row" routerLink="/focus" [class.break]="pomodoro.phase() !== 'focus'" [title]="phaseLabel[pomodoro.phase()] + (pomodoro.running() ? '' : ' (en pausa)')">
           <app-icon [name]="pomodoro.running() ? 'target' : 'pause'" /><span class="t">{{ pomodoro.clock() }}</span>
@@ -104,8 +121,11 @@ import { CommandPaletteComponent } from './command-palette.component';
     .search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 9px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text-3);
       span { flex: 1; text-align: left; } &:hover { border-color: var(--text-3); } }
     kbd { font: 11px var(--mono); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
-    .links { display: grid; gap: 1px;
-      a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 9px; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 500;
+    .links { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 1px; align-content: start; scrollbar-width: thin; margin: 0 -4px; padding: 0 4px;
+      .group { display: grid; gap: 1px; }
+      .section { display: flex; align-items: center; justify-content: space-between; height: 26px; margin-top: 8px; padding: 0 9px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-3); font-size: 12px; font-weight: 600; cursor: pointer;
+        &:hover { color: var(--text); background: var(--surface-2); } }
+      a { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 9px; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 500;
         &:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
         &.active { background: var(--accent-soft); color: var(--accent-text); } }
       hr { border: none; border-top: 1px solid var(--border); margin: 6px 4px; width: auto; } }
@@ -156,25 +176,27 @@ export class ShellComponent implements OnInit, OnDestroy {
 
   navOpen = signal(false);
   mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl ';
-  links = [
-    { path: '/dashboard', icon: 'home', label: 'Inicio' },
-    { path: '/today', icon: 'sun', label: 'Hoy' },
-    { path: '/plan', icon: 'pin', label: 'Plan del día' },
-    { path: '/tasks', icon: 'check', label: 'Tareas' },
-    { path: '/lists', icon: 'list', label: 'Listas' },
-    { path: '/kanban', icon: 'board', label: 'Tablero' },
-    { path: '/calendar', icon: 'calendar', label: 'Calendario' },
-    { path: '/projects', icon: 'folder', label: 'Proyectos' },
-    { path: '/goals', icon: 'mountain', label: 'Objetivos' },
-    { path: '/focus', icon: 'target', label: 'Enfoque' },
-    { path: '/journal', icon: 'smile', label: 'Diario' },
-    { path: '/review', icon: 'history', label: 'Revisión semanal' },
-    { path: '/missions', icon: 'flag', label: 'Misiones' },
-    { path: '/progress', icon: 'shield', label: 'Progreso', gap: true },
-    { path: '/notes', icon: 'note', label: 'Notas' },
-    { path: '/graph', icon: 'graph', label: 'Grafo', gap: true },
-    { path: '/trash', icon: 'trash', label: 'Papelera' },
-  ];
+  home = HOME;
+  trash = TRASH;
+  sections = SECTIONS;
+  /** Secciones plegadas en este dispositivo. */
+  collapsed = signal(new Set<string>(readCollapsed()));
+  private url = signal(this.router.url);
+
+  toggleSection(id: string) {
+    this.collapsed.update(c => {
+      const next = new Set(c);
+      next.has(id) ? next.delete(id) : next.add(id);
+      try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* sin espacio: solo dura esta sesión */ }
+      return next;
+    });
+  }
+  /** Una sección plegada sigue mostrando la pantalla en la que estás, para no perder la referencia. */
+  visible(s: NavSection): NavLink[] {
+    if (!this.collapsed().has(s.id)) return s.links;
+    const path = this.url().split(/[?#]/)[0];
+    return s.links.filter(l => path === l.path || path.startsWith(l.path + '/'));
+  }
   initial = () => (this.auth.user()?.full_name || this.auth.user()?.username || '?').charAt(0).toUpperCase();
 
   // El layout solo se destruye al cerrar sesión: el siguiente usuario no debe heredar nivel ni reloj
@@ -196,6 +218,6 @@ export class ShellComponent implements OnInit, OnDestroy {
     this.push.init();
     this.offline.sync();
     if (this.sw.isEnabled) this.sw.versionUpdates.subscribe(e => { if (e.type === 'VERSION_READY') this.updateReady.set(true); });
-    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.navOpen.set(false));
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => { this.navOpen.set(false); this.url.set(this.router.url); });
   }
 }

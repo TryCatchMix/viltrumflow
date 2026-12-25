@@ -2,7 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { DayPlanState, PRIORITY_LABEL, PlanTask, Task } from '../core/models';
 import { quickToTask } from '../core/quick-task';
@@ -21,7 +21,7 @@ const CLOSE_FROM_HOUR = 16;  // a partir de esta hora se propone el cierre si el
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, IconComponent, DayPlannerComponent, MoodCheckinComponent, VoiceButtonComponent],
+  imports: [FormsModule, NgTemplateOutlet, IconComponent, DayPlannerComponent, MoodCheckinComponent, VoiceButtonComponent],
   template: `
   <div class="page">
     <div class="page-head">

@@ -17,7 +17,7 @@ const KIND_ICON: Record<XpKind, string> = { task: 'check', habit: 'flame', focus
   imports: [IconComponent, RankInsigniaComponent, ColumnChartComponent, BarListComponent],
   template: `
   <div class="page">
-    <div class="page-head"><div><h1>Progreso</h1><p>Tu carrera en el Imperio: cada tarea, rutina y bloque de concentración te da experiencia.</p></div></div>
+    <div class="page-head"><div><h1>Nivel y logros</h1><p>Tu carrera en el Imperio: cada tarea, rutina y bloque de concentración te da experiencia.</p></div></div>
 
     @if (game.profile(); as p) {
       <section class="card hero">

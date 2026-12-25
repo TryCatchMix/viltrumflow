@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { Subject, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { STATUS_LABEL, Status } from '../core/models';
+import { HOME, SECTIONS, SETTINGS, TRASH, fold } from '../core/nav';
 import { quickToTask } from '../core/quick-task';
 import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/toast.service';
@@ -69,20 +70,9 @@ export class CommandPaletteComponent {
     { icon: 'note', label: 'Nueva nota', run: () => this.newNote('') },
     { icon: 'calendar', label: 'Abrir nota diaria de hoy', run: () => this.daily() },
     { icon: 'plus', label: 'Nueva tarea', run: () => this.dialog.create() },
-    { icon: 'home', label: 'Ir a Inicio', run: () => this.router.navigate(['/dashboard']) },
-    { icon: 'sun', label: 'Ir a Hoy (rutinas y tareas del día)', run: () => this.router.navigate(['/today']) },
-    { icon: 'target', label: 'Ir a Enfoque (Pomodoro)', run: () => this.router.navigate(['/focus']) },
-    { icon: 'history', label: 'Hacer la revisión semanal', run: () => this.router.navigate(['/review']) },
-    { icon: 'flag', label: 'Ir a Misiones y recompensas', run: () => this.router.navigate(['/missions']) },
-    { icon: 'shield', label: 'Ir a Progreso (nivel y rangos)', run: () => this.router.navigate(['/progress']) },
-    { icon: 'check', label: 'Ir a Tareas', run: () => this.router.navigate(['/tasks']) },
-    { icon: 'board', label: 'Ir a Tablero', run: () => this.router.navigate(['/kanban']) },
-    { icon: 'note', label: 'Ir a Notas', run: () => this.router.navigate(['/notes']) },
-    { icon: 'graph', label: 'Ir a Grafo', run: () => this.router.navigate(['/graph']) },
-    { icon: 'calendar', label: 'Ir a Calendario', run: () => this.router.navigate(['/calendar']) },
-    { icon: 'folder', label: 'Ir a Proyectos', run: () => this.router.navigate(['/projects']) },
-    { icon: 'trash', label: 'Ir a Papelera', run: () => this.router.navigate(['/trash']) },
-    { icon: 'settings', label: 'Ir a Ajustes', run: () => this.router.navigate(['/settings']) },
+    ...[HOME, ...SECTIONS.flatMap(x => x.links), TRASH, SETTINGS].map(l => ({
+      icon: l.icon, label: `Ir a ${l.label}`, hint: l.hint, run: () => { this.router.navigate([l.path]); },
+    })),
     { icon: 'download', label: 'Exportar notas (.zip de Markdown)', run: () => this.router.navigate(['/settings'], { fragment: 'vault' }) },
     { icon: 'upload', label: 'Importar notas (Obsidian / .md)', run: () => this.router.navigate(['/settings'], { fragment: 'vault' }) },
     { icon: 'sun', label: 'Cambiar tema claro/oscuro', run: () => this.theme.toggle() },
@@ -101,7 +91,7 @@ export class CommandPaletteComponent {
           : r.kind === 'task'
             ? { icon: 'check', label: r.title, hint: STATUS_LABEL[r.snippet as Status] ?? 'Tarea', run: () => this.api.task(r.id).subscribe(t => this.dialog.edit(t)) }
             : { icon: 'folder', label: r.title, hint: 'Proyecto', run: () => this.router.navigate(['/tasks'], { queryParams: { project: r.id } }) });
-        const cmds = this.commands.filter(c => c.label.toLowerCase().includes(q.toLowerCase()));
+        const cmds = this.commands.filter(c => fold(`${c.label} ${c.hint ?? ''}`).includes(fold(q)));
         const exact = results.some(r => r.kind === 'note' && r.title.toLowerCase() === q.toLowerCase());
         const create: Item[] = exact ? [] : [
           { icon: 'plus', label: `Crear nota «${q}»`, run: () => this.newNote(q) },
