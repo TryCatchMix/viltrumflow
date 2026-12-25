@@ -49,11 +49,17 @@ export interface Task {
   difficulty: number; time_spent_seconds: number; timer_started_at?: string | null;
   user_id: number; note_title?: string | null; owner_name: string; assignee_id?: number | null; assignee_name?: string | null; can_edit: boolean;
   created_at: string; updated_at: string; subtasks: Subtask[];
+  /** Primer día, si dura más de uno. */
+  start_date?: string | null;
+  /** Tareas del mismo proyecto a las que espera (también las ya hechas), y las que esperan a esta. */
+  blocked_by?: Subtask[]; blocks?: Subtask[];
+  /** Al completarla: títulos de las que ya se pueden empezar. */
+  unblocked?: string[];
   /** Creada sin conexión y aún no enviada al servidor (id negativo provisional). */
   pending?: boolean;
 }
 export type TaskInput = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date' | 'all_day'
-  | 'estimated_minutes' | 'tags' | 'project_id' | 'parent_task_id' | 'note_id' | 'recurrence' | 'reminder_minutes' | 'assignee_id' | 'time_spent_seconds' | 'difficulty'>>;
+  | 'estimated_minutes' | 'tags' | 'project_id' | 'parent_task_id' | 'note_id' | 'recurrence' | 'reminder_minutes' | 'assignee_id' | 'time_spent_seconds' | 'difficulty' | 'start_date'>> & { blocked_by?: number[] };
 export interface Comment { id: number; content: string; task_id: number; author_id: number; author_name: string; created_at: string; }
 
 export interface NoteSummary {

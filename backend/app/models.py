@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    Boolean, Column, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Table, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -135,6 +135,14 @@ class ProjectMember(Base):
     user: Mapped[User] = relationship()
 
 
+# `task_id` espera a que se termine `blocker_id`; ambas son del mismo proyecto
+task_dependencies = Table(
+    "task_dependencies", Base.metadata,
+    Column("task_id", ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True),
+    Column("blocker_id", ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
 class Task(TimestampMixin, Base):
     __tablename__ = "tasks"
 
@@ -145,6 +153,7 @@ class Task(TimestampMixin, Base):
     priority: Mapped[Priority] = mapped_column(_enum(Priority), default=Priority.MEDIUM)
     due_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
     all_day: Mapped[bool] = mapped_column(Boolean, default=True)
+    start_date: Mapped[Optional[date]] = mapped_column(Date)  # día en que empieza, si dura más de uno
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     estimated_minutes: Mapped[Optional[int]] = mapped_column(Integer)  # duración prevista; en el planificador, el alto del bloque
     tags: Mapped[str] = mapped_column(String(500), default="")  # separadas por comas
@@ -187,6 +196,14 @@ class Task(TimestampMixin, Base):
     parent: Mapped[Optional["Task"]] = relationship(back_populates="subtasks", remote_side=[id])
     subtasks: Mapped[List["Task"]] = relationship(
         back_populates="parent", cascade="all, delete-orphan", order_by="Task.id"
+    )
+    blockers: Mapped[List["Task"]] = relationship(
+        secondary=task_dependencies, primaryjoin=id == task_dependencies.c.task_id,
+        secondaryjoin=id == task_dependencies.c.blocker_id, back_populates="dependents", order_by="Task.id",
+    )
+    dependents: Mapped[List["Task"]] = relationship(
+        secondary=task_dependencies, primaryjoin=id == task_dependencies.c.blocker_id,
+        secondaryjoin=id == task_dependencies.c.task_id, back_populates="blockers", order_by="Task.id",
     )
     comments: Mapped[List["Comment"]] = relationship(
         back_populates="task", cascade="all, delete-orphan", order_by="Comment.created_at"

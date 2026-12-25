@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnDestroy, SimpleChanges, ViewChild, computed, inject, signal } from '@angular/core';
 import { ApiService } from '../core/api.service';
-import { CalendarEvent, HabitDayItem, PRIORITY_LABEL, Task } from '../core/models';
+import { CalendarEvent, HabitDayItem, PRIORITY_LABEL, Task, TaskInput } from '../core/models';
 import { ToastService } from '../core/toast.service';
 import { formatDuration, isOverdue, taskDay, toDue, today } from '../core/util';
 import { TaskDialogService } from './task-dialog.service';
@@ -298,7 +298,7 @@ export class DayPlannerComponent implements OnChanges, AfterViewInit, OnDestroy 
     window.addEventListener('pointerup', up);
   }
 
-  private save(id: number, change: Partial<Task>) {
+  private save(id: number, change: Omit<TaskInput, 'blocked_by'>) {
     this.overrides.update(m => new Map(m).set(id, { ...(m.get(id) ?? {}), ...change }));
     this.api.updateTask(id, change).subscribe({
       error: err => { this.toast.error(err, 'No se pudo planificar la tarea'); this.overrides.update(m => { const n = new Map(m); n.delete(id); return n; }); },

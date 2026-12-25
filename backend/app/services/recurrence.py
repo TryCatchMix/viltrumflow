@@ -61,6 +61,8 @@ def spawn_next(db: Session, task: Task) -> Optional[Task]:
         user_id=task.user_id, recurrence=task.recurrence, reminder_minutes=task.reminder_minutes,
         difficulty=task.difficulty, assignee_id=task.assignee_id, assigned_notified_at=task.assigned_notified_at,
     )
+    if task.start_date and task.due_date:
+        nxt.start_date = task.start_date + (nxt.due_date.date() - task.due_date.date())
     first = db.query(Task.position).filter(Task.user_id == task.user_id, Task.status == Status.TODO).order_by(Task.position).first()
     nxt.position = (first[0] - 1) if first else 0
     nxt.subtasks = [Task(title=s.title, user_id=task.user_id, status=Status.TODO) for s in task.subtasks]

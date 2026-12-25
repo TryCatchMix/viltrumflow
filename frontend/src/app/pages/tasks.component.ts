@@ -8,7 +8,7 @@ import { BOARD_STATUSES, ChecklistItem, PRIORITIES, PRIORITY_LABEL, RECURRENCE_L
 import { ToastService } from '../core/toast.service';
 import { hasMetadata } from '../core/quick-parse';
 import { quickToTask } from '../core/quick-task';
-import { addDays, formatDuration, formatDay, isOverdue, taskDay, taskTime, today } from '../core/util';
+import { addDays, formatDay, formatDuration, isBlocked, isOverdue, quoteList, taskDay, taskTime, today, waitingFor } from '../core/util';
 import { IconComponent } from '../shared/icon.component';
 import { VoiceButtonComponent } from '../shared/voice-button.component';
 import { TaskDialogService } from '../shared/task-dialog.service';
@@ -88,6 +88,7 @@ type Due = '' | 'overdue' | 'today' | 'week' | 'none';
               <div class="task row" [class.done]="t.status === 'completed'" (click)="dialog.edit(t)" tabindex="0" (keydown.enter)="dialog.edit(t)">
                 <input type="checkbox" class="check" [checked]="t.status === 'completed'" [disabled]="!t.can_edit" (click)="$event.stopPropagation()" (change)="toggle(t)" [attr.aria-label]="'Completar ' + t.title" />
                 <span class="title truncate">{{ t.title }}</span>
+                @if (blocked(t)) { <span class="chip" [title]="'Espera a ' + quote(waiting(t))"><app-icon name="lock" [size]="11" />bloqueada</span> }
                 @if (t.timer_started_at) { <span class="chip tag" title="Cronómetro en marcha"><app-icon name="clock" [size]="11" />en curso</span> }
                 @if (t.pending) { <span class="chip" title="Creada sin conexión; se enviará al reconectar"><app-icon name="offline" [size]="11" />pendiente</span> }
                 @if (t.recurrence !== 'none') { <span class="chip" [title]="'Se repite: ' + rec[t.recurrence]"><app-icon name="repeat" [size]="11" /></span> }
@@ -161,6 +162,7 @@ export class TasksComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   dialog = inject(TaskDialogService);
+  blocked = isBlocked; waiting = waitingFor; quote = quoteList;
 
   statuses = [...BOARD_STATUSES, 'archived' as Status];
   priorities = PRIORITIES;

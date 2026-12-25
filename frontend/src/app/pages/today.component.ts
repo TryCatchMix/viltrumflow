@@ -6,7 +6,7 @@ import { ApiService } from '../core/api.service';
 import { DayPlanState, ReviewToday, DIFFICULTY_LABEL, Habit, HabitDayItem, HabitInput, HabitState, HabitStats, PRIORITY_LABEL, Task, WEEKDAY_NAME, WEEKDAY_SHORT } from '../core/models';
 import { GameService } from '../core/game.service';
 import { ToastService } from '../core/toast.service';
-import { addDays, isOverdue, parseDay, taskDay, taskTime, toDue, today } from '../core/util';
+import { addDays, isBlocked, isOverdue, parseDay, quoteList, taskDay, taskTime, today, toDue, waitingFor } from '../core/util';
 import { Bar, BarListComponent } from '../shared/bar-list.component';
 import { ColumnChartComponent } from '../shared/column-chart.component';
 import { IconComponent } from '../shared/icon.component';
@@ -141,6 +141,7 @@ const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2,
           <div class="item row" [class.done]="t.status === 'completed'" (click)="dialog.edit(t)" tabindex="0" (keydown.enter)="dialog.edit(t)">
             <input type="checkbox" class="check big" [checked]="t.status === 'completed'" [disabled]="!t.can_edit" (click)="$event.stopPropagation()" (change)="toggleTask(t)" [attr.aria-label]="'Completar ' + t.title" />
             <span class="title truncate">{{ t.title }}</span>
+            @if (blocked(t)) { <span class="chip" [title]="'Espera a ' + quote(waiting(t))"><app-icon name="lock" [size]="11" />bloqueada</span> }
             @if (overdue(t)) { <span class="chip late"><app-icon name="alert" [size]="11" />atrasada</span> }
             @if (ttime(t)) { <span class="chip">{{ ttime(t) }}</span> }
             <span class="spacer"></span>
@@ -359,6 +360,7 @@ export class TodayComponent implements OnInit {
   private toast = inject(ToastService);
   private route = inject(ActivatedRoute);
   dialog = inject(TaskDialogService);
+  blocked = isBlocked; waiting = waitingFor; quote = quoteList;
 
   difficulty = DIFFICULTY_LABEL; priority = PRIORITY_LABEL; week = WEEKDAY_SHORT; weekName = WEEKDAY_NAME;
   colors = COLORS; stateLabel = STATE_LABEL; clock = clock; overdue = isOverdue; ttime = taskTime;
@@ -428,7 +430,9 @@ export class TodayComponent implements OnInit {
   evening = () => new Date().getHours() >= 16;
   private loadPlan() { this.api.dayPlan().subscribe({ next: p => this.plan.set(p), error: () => {} }); }
   togglePriority(id: number, done: boolean) {
-    this.api.updateTask(id, { status: done ? 'completed' : 'todo' }).subscribe({ next: () => this.api.xpChanged.next(), error: e => { this.toast.error(e); this.loadPlan(); } });
+    const status = done ? 'completed' as const : 'todo' as const;
+    this.plan.update(p => p && { ...p, priorities: p.priorities.map(t => (t.id === id ? { ...t, status } : t)) });
+    this.api.updateTask(id, { status }).subscribe({ next: () => this.api.xpChanged.next(), error: e => { this.toast.error(e); this.loadPlan(); } });
   }
 
   ngOnInit() { this.loadPlan(); this.loadDay(); this.loadTasks(); this.api.reviewToday().subscribe({ next: i => this.info.set(i), error: () => {} }); if (this.tab() !== 'day') this.setTab(this.tab()); }

@@ -17,6 +17,7 @@ export const routes: Routes = [
       { path: 'dashboard', loadComponent: () => import('./pages/dashboard.component').then(m => m.DashboardComponent) },
       { path: 'tasks', loadComponent: () => import('./pages/tasks.component').then(m => m.TasksComponent) },
       { path: 'kanban', loadComponent: () => import('./pages/kanban.component').then(m => m.KanbanComponent) },
+      { path: 'projects/:id/timeline', loadComponent: () => import('./pages/timeline.component').then(m => m.TimelineComponent) },
       { path: 'projects', loadComponent: () => import('./pages/projects.component').then(m => m.ProjectsComponent) },
       { path: 'notes', loadComponent: () => import('./pages/notes.component').then(m => m.NotesComponent) },
       { path: 'notes/:id', loadComponent: () => import('./pages/notes.component').then(m => m.NotesComponent) },

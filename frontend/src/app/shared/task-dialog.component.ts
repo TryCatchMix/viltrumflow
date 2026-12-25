@@ -5,7 +5,7 @@ import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { Comment, DIFFICULTY_LABEL, Member, PRIORITIES, PRIORITY_LABEL, Priority, Project, RECURRENCE_LABEL, REMINDER_OPTIONS, Recurrence, STATUS_LABEL, Status, Subtask, Task } from '../core/models';
 import { ToastService } from '../core/toast.service';
-import { formatDuration, relativeTime, spentSeconds, taskDay, taskTime, toDue } from '../core/util';
+import { formatDuration, quoteList, relativeTime, spentSeconds, taskDay, taskTime, toDue, waitingFor } from '../core/util';
 import { IconComponent } from './icon.component';
 import { TaskDialogService } from './task-dialog.service';
 
@@ -68,6 +68,9 @@ function splitEstimate(minutes?: number | null): { est_value: number | null; est
           <label class="field">Hora (vacía = todo el día)
             <input class="input" type="time" name="time" [(ngModel)]="f.time" [disabled]="!f.day" />
           </label>
+          <label class="field">Empieza (si dura varios días)
+            <input class="input" type="date" name="start" [(ngModel)]="f.start" [max]="f.day" [disabled]="!f.day" />
+          </label>
           <label class="field">Repetir
             <select class="input" name="recurrence" [(ngModel)]="f.recurrence">
               @for (r of recurrences; track r) { <option [value]="r">{{ recurrenceLabel[r] }}</option> }
@@ -96,6 +99,25 @@ function splitEstimate(minutes?: number | null): { est_value: number | null; est
         </div>
         @if (f.recurrence !== 'none') {
           <p class="note"><app-icon name="repeat" [size]="13" /> Al completarla se creará la siguiente{{ f.day ? '' : ' (contando desde hoy)' }}.</p>
+        }
+        @if (f.project_id) {
+          <div class="field"><span>Espera a que se terminen</span>
+            @if (blockers().length) {
+              <div class="deps">
+                @for (b of blockers(); track b.id) {
+                  <span class="chip"><app-icon [name]="b.status === 'completed' ? 'check' : 'lock'" [size]="11" />{{ b.title }}
+                    @if (!readOnly()) { <button type="button" (click)="removeBlocker(b.id)" [attr.aria-label]="'Quitar la dependencia de ' + b.title"><app-icon name="x" [size]="11" /></button> }</span>
+                }
+              </div>
+            }
+            @if (!readOnly()) {
+              <select class="input" aria-label="Añadir una tarea que hay que terminar antes" #sel (change)="addBlocker(+sel.value); sel.value = '0'" [disabled]="!candidates().length">
+                <option value="0">{{ candidates().length ? 'Añadir una tarea del proyecto…' : 'No hay más tareas pendientes en este proyecto' }}</option>
+                @for (c of candidates(); track c.id) { <option [value]="c.id">{{ c.title }}</option> }
+              </select>
+            }
+          </div>
+          @if (task?.blocks?.length) { <p class="note"><app-icon name="link" [size]="13" /> La están esperando {{ quote(titles(task!.blocks!)) }}.</p> }
         }
         <label class="field">Etiquetas (separadas por comas)
           <input class="input" name="tags" [(ngModel)]="f.tags" placeholder="trabajo, urgente" />
@@ -186,6 +208,7 @@ function splitEstimate(minutes?: number | null): { est_value: number | null; est
     h3 { display: flex; gap: 8px; align-items: baseline; }
     .est { display: flex; gap: 6px; .input:first-child { flex: 1; min-width: 0; } select { width: 86px; flex: none; } }
     .note { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-3); margin-top: -4px; }
+    .deps { display: flex; flex-wrap: wrap; gap: 6px; .chip { max-width: 100%; height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; button { border: none; background: none; color: var(--text-3); padding: 2px; display: grid; cursor: pointer; &:hover { color: var(--text); } } } }
     .sub { min-height: 28px; } .done { color: var(--text-3); text-decoration: line-through; }
     .comment { background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 13px; p { white-space: pre-wrap; overflow-wrap: anywhere; } .muted { font-size: 12px; } }
   `],
@@ -217,6 +240,15 @@ export class TaskDialogComponent implements OnDestroy {
   /** Proyectos donde se pueden crear o mover tareas (los de solo lectura no). */
   writable = () => this.projects().filter(p => p.role !== 'viewer' || p.id === this.task?.project_id);
   subtasks = signal<Subtask[]>([]);
+  /** Tareas a las que espera esta, y las del mismo proyecto que se pueden añadir. */
+  blockers = signal<Subtask[]>([]);
+  private siblings = signal<Task[]>([]);
+  candidates = computed(() => {
+    const used = new Set(this.blockers().map(b => b.id));
+    return this.siblings().filter(t => !used.has(t.id) && !this.waitsForThis(t));
+  });
+  quote = quoteList;
+  titles = (l: Subtask[]) => l.map(x => x.title);
   comments = signal<Comment[]>([]);
   saving = signal(false);
   duration = formatDuration;
@@ -244,13 +276,15 @@ export class TaskDialogComponent implements OnDestroy {
         const t = (this.task = st.task);
         this.f = {
           title: t.title, description: t.description ?? '', status: t.status, priority: t.priority,
-          day: taskDay(t) ?? '', time: taskTime(t), project_id: t.project_id ?? null,
+          day: taskDay(t) ?? '', time: taskTime(t), start: t.start_date ?? '', project_id: t.project_id ?? null,
           ...splitEstimate(t.estimated_minutes), tags: t.tags.join(', '),
           recurrence: t.recurrence ?? 'none', reminder_minutes: t.reminder_minutes ?? null, assignee_id: t.assignee_id ?? null,
           difficulty: t.difficulty ?? 2,
         };
         this.readOnly.set(t.can_edit === false);
         this.loadMembers(t.project_id ?? null);
+        this.blockers.set(t.blocked_by ?? []);
+        this.loadSiblings(t.project_id ?? null);
         this.subtasks.set(t.subtasks);
         this.comments.set([]);
         this.api.comments(t.id).subscribe(c => this.comments.set(c));
@@ -259,6 +293,8 @@ export class TaskDialogComponent implements OnDestroy {
         this.readOnly.set(false);
         const d = st.defaults;
         this.loadMembers(d.project_id ?? null);
+        this.blockers.set([]);
+        this.loadSiblings(d.project_id ?? null);
         this.f = { ...this.blank(), title: d.title ?? '', status: d.status ?? 'todo', priority: d.priority ?? 'medium',
           day: d.day ?? '', project_id: d.project_id ?? null };
         this.subtasks.set([]);
@@ -271,7 +307,7 @@ export class TaskDialogComponent implements OnDestroy {
   @HostListener('document:keydown.escape') onEsc() { if (this.svc.state()) this.svc.close(); }
 
   private blank() {
-    return { title: '', description: '', status: 'todo' as Status, priority: 'medium' as Priority, day: '', time: '',
+    return { title: '', description: '', status: 'todo' as Status, priority: 'medium' as Priority, day: '', time: '', start: '',
       project_id: null as number | null, est_value: null as number | null, est_unit: 'min' as 'min' | 'h', tags: '',
       recurrence: 'none' as Recurrence, reminder_minutes: null as number | null, assignee_id: null as number | null, difficulty: 2 };
   }
@@ -298,7 +334,41 @@ export class TaskDialogComponent implements OnDestroy {
     return Math.round(this.f.est_unit === 'h' ? n * 60 : n);
   }
 
-  onProject(id: number | null) { this.f.assignee_id = null; this.loadMembers(id); }
+  onProject(id: number | null) { this.f.assignee_id = null; this.blockers.set([]); this.loadMembers(id); this.loadSiblings(id); }
+
+  /** Pendientes del proyecto (las creadas sin conexión aún no tienen número: no se pueden enlazar). */
+  private loadSiblings(projectId: number | null) {
+    this.siblings.set([]);
+    if (!projectId) return;
+    const self = this.task?.id;
+    this.api.tasks({ project_id: projectId }).subscribe({
+      next: l => {
+        if (this.f.project_id !== projectId) return;  // se ha cambiado de proyecto mientras cargaba
+        this.siblings.set(l.filter(t => t.id > 0 && t.id !== self && t.project_id === projectId && t.status !== 'completed' && t.status !== 'archived'));
+      },
+      error: () => {},
+    });
+  }
+  /** ¿`t` ya espera a esta tarea, directamente o a través de otras? Enlazarla cerraría un círculo. */
+  private waitsForThis(t: Task): boolean {
+    const self = this.task?.id;
+    if (!self) return false;
+    const all = new Map(this.siblings().map(x => [x.id, x])), seen = new Set<number>(), todo = [t.id];
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (id === self) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      todo.push(...(all.get(id)?.blocked_by ?? []).map(b => b.id));
+    }
+    return false;
+  }
+  addBlocker(id: number) {
+    const t = this.siblings().find(x => x.id === id);
+    if (t) this.blockers.update(l => [...l, { id: t.id, title: t.title, status: t.status }]);
+  }
+  removeBlocker(id: number) { this.blockers.update(l => l.filter(b => b.id !== id)); }
+
   private loadMembers(projectId: number | null) {
     this.members.set([]);
     if (projectId) this.api.members(projectId).subscribe({ next: m => this.members.set(m), error: () => {} });
@@ -314,8 +384,10 @@ export class TaskDialogComponent implements OnDestroy {
       tags: this.f.tags.split(',').map(t => t.trim()).filter(Boolean),
       recurrence: this.f.recurrence, reminder_minutes: this.f.day ? this.f.reminder_minutes : null,
       assignee_id: this.f.project_id ? this.f.assignee_id : null,
-      difficulty: this.f.difficulty,
+      difficulty: this.f.difficulty, start_date: (this.f.day && this.f.start) || null,
+      ...(this.f.project_id && { blocked_by: this.blockers().map(b => b.id) }),
     };
+    if (data.start_date && data.start_date > this.f.day) { this.toast.show('La tarea no puede empezar después de su fecha de fin', 'error'); return; }
     this.saving.set(true);
     const req = this.task ? this.api.updateTask(this.task.id, data) : this.api.createTask(data);
     req.subscribe({

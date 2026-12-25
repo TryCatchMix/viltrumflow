@@ -2,13 +2,15 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .. import schemas
 from ..database import get_db
 from ..deps import get_current_user
-from ..models import Project, ProjectMember, Status, Task, User
-from ..services import access
+from ..models import Project, ProjectMember, Status, Task, User, task_dependencies
+from ..services import access, dependencies
+from ..services import google_calendar as gcal
+from ..services.reminders import user_tz
 
 router = APIRouter()
 
@@ -89,9 +91,26 @@ def update_project(project_id: int, data: schemas.ProjectUpdate, user: User = De
 def delete_project(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Elimina el proyecto; sus tareas se conservan sin proyecto (cada una vuelve a quien la creó)."""
     p = _get(db, user, project_id, owner_only=True)
+    ids = db.query(Task.id).filter(Task.project_id == p.id)
+    db.execute(task_dependencies.delete().where(task_dependencies.c.task_id.in_(ids.scalar_subquery())))
     db.query(Task).filter(Task.project_id == p.id).update({"project_id": None, "assignee_id": None})
     db.delete(p)
     db.commit()
+
+
+@router.post("/{project_id}/reschedule")
+def reschedule(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Retrasa lo justo las tareas que empiezan antes de que acabe la que esperan, conservando su duración."""
+    p = _get(db, user, project_id)
+    if access.project_role(db, user, project_id) == access.VIEWER:
+        raise HTTPException(403, "Solo tienes permiso de lectura en este proyecto")
+    tasks = db.query(Task).options(selectinload(Task.blockers)).filter(
+        Task.project_id == p.id, Task.parent_task_id.is_(None), Task.deleted_at.is_(None)).order_by(Task.id).all()
+    moved = dependencies.reschedule(tasks, user_tz(user))
+    db.commit()
+    for t in moved:
+        gcal.auto_sync(db, t.owner, t)
+    return {"moved": [t.title for t in moved]}
 
 
 # ---------- Compartir ----------

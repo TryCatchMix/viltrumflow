@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import { errorMessage } from './util';
+import { Cancelled, errorMessage } from './util';
 
 export interface Toast { id: number; text: string; kind: 'info' | 'error' | 'success'; }
 
@@ -14,6 +14,6 @@ export class ToastService {
     setTimeout(() => this.dismiss(id), ms);
   }
   success(text: string) { this.show(text, 'success'); }
-  error(err: unknown, fallback?: string) { this.show(typeof err === 'string' ? err : errorMessage(err, fallback), 'error', 6000); }
+  error(err: unknown, fallback?: string) { if (!(err instanceof Cancelled)) this.show(typeof err === 'string' ? err : errorMessage(err, fallback), 'error', 6000); }
   dismiss(id: number) { this.toasts.update(t => t.filter(x => x.id !== id)); }
 }

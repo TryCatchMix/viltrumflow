@@ -42,6 +42,7 @@ const COLORS = ['#7c5cff', '#2a78d6', '#1baf7a', '#eda100', '#eb6834', '#e34948'
             <span [style.width.%]="pct(p)" [style.background]="p.color"></span>
           </div>
           <footer class="row"><span class="muted">{{ p.completed_tasks }} de {{ p.total_tasks }} tareas · {{ pct(p) }}%</span><span class="spacer"></span>
+            <a [routerLink]="['/projects', p.id, 'timeline']" [attr.aria-label]="'Cronograma de ' + p.name">Cronograma</a>
             <a [routerLink]="['/tasks']" [queryParams]="{ project: p.id }">Ver tareas</a></footer>
         </article>
       } @empty {

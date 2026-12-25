@@ -136,7 +136,7 @@ export class OfflineService {
       try {
         await firstValueFrom(this.api.postTask(t.data)).catch(e => {
           // El proyecto o el responsable pudieron dejar de ser válidos mientras tanto: se guarda sin ellos
-          if (e instanceof HttpErrorResponse && [400, 403].includes(e.status)) return firstValueFrom(this.api.postTask({ ...t.data, project_id: null, assignee_id: null }));
+          if (e instanceof HttpErrorResponse && [400, 403].includes(e.status)) return firstValueFrom(this.api.postTask({ ...t.data, project_id: null, assignee_id: null, blocked_by: [] }));
           throw e;
         });
         this.outbox.removeTask(t.id);

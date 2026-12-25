@@ -1,10 +1,11 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, Subject, defer, of, throwError } from 'rxjs';
-import { catchError, map, tap, timeout } from 'rxjs/operators';
+import { Observable, Subject, defer, of, throwError, timer } from 'rxjs';
+import { catchError, map, switchMap, tap, timeout } from 'rxjs/operators';
 import { Mark, Outbox, asNote, asTask, markKey } from './outbox';
 import { uid } from './money';
-import { isOffline } from './util';
+import { ToastService } from './toast.service';
+import { Cancelled, isOffline, quoteList, waitingFor } from './util';
 import { environment } from '../../environments/environment';
 import {
   BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
@@ -28,6 +29,7 @@ function params(q?: Query): HttpParams {
 export class ApiService {
   private http = inject(HttpClient);
   private outbox = inject(Outbox);
+  private toast = inject(ToastService);
   readonly base = `${environment.apiUrl}/api/v1`;
 
   /** Se emite cuando cambian tareas o notas, para que las vistas abiertas se refresquen. */
@@ -66,6 +68,27 @@ export class ApiService {
   }
   sendListItems(list: number, text: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${list}/items`, { text }).pipe(timeout(MARK_TIMEOUT_MS * 2)); }
 
+  /** Lo que esperaba cada tarea la última vez que se leyeron: sin red no se le puede preguntar al servidor. */
+  private waiting = new Map<number, string[]>();
+  /** Antes de completar una tarea que espera a otras, pregunta. Se puede completar igualmente. */
+  private completing(id: number, send: (check: boolean) => Observable<Task>): Observable<Task> {
+    const ask = (titles: string[]) => confirm(`Esta tarea espera a ${quoteList(titles)}, que aún no ${titles.length > 1 ? 'están terminadas' : 'está terminada'}.\n\n¿Completarla de todas formas?`);
+    const refuse = () => throwError(() => new Cancelled());
+    return defer(() => {
+      const known = navigator.onLine ? undefined : this.waiting.get(id);
+      // El temporizador deja que la pantalla pinte la casilla marcada: así puede desmarcarla si se dice que no
+      if (known?.length) return timer(0).pipe(switchMap(() => (ask(known) ? send(false) : refuse())));
+      return send(true).pipe(catchError(e => {
+        const d = e instanceof HttpErrorResponse && e.status === 409 ? e.error?.detail : null;
+        if (d?.code !== 'blocked') return throwError(() => e);
+        return ask(d.blockers) ? send(false) : refuse();
+      }));
+    }).pipe(tap(t => {
+      this.waiting.delete(id);
+      if (t.unblocked?.length) this.toast.success(`Ya puedes empezar ${quoteList(t.unblocked)}`);
+    }));
+  }
+
   private t = <T>(o: Observable<T>) => o.pipe(tap(() => this.tasksChanged.next()));
   private n = <T>(o: Observable<T>) => o.pipe(tap(() => this.notesChanged.next()));
 
@@ -75,6 +98,7 @@ export class ApiService {
     return this.http.get<Task[]>(`${this.base}/tasks`, { params: params(q) }).pipe(
       map(list => (q?.['note_id'] || q?.['assigned_to_me'] ? list : [...this.outbox.tasks().map(asTask), ...list])),
       map(list => list.map(t => this.outbox.overTask(t))),
+      tap(list => { for (const t of list) { const w = waitingFor(t); if (w.length) this.waiting.set(t.id, w); else this.waiting.delete(t.id); } }),
     );
   }
   task(id: number) { return this.http.get<Task>(`${this.base}/tasks/${id}`).pipe(map(t => this.outbox.overTask(t))); }
@@ -87,16 +111,19 @@ export class ApiService {
   postTask(data: TaskInput) { return this.http.post<Task>(`${this.base}/tasks`, data); }
   updateTask(id: number, data: TaskInput) {
     if (id < 0) return this.t(of(asTask(this.outbox.updateTask(id, data)!)));
-    const put = this.http.put<Task>(`${this.base}/tasks/${id}`, data);
+    const put = (check: boolean) => this.http.put<Task>(`${this.base}/tasks/${id}`, check ? { ...data, check_blocked: true } : data);
     // Cambiar solo el estado se puede hacer sin red; editar el resto podría pisar cambios de otra persona
     if (data.status && Object.keys(data).length === 1) {
-      return this.t(this.mark({ kind: 'task', id, status: data.status }, put, () => ({ id, status: data.status } as Task)));
+      const send = (check: boolean) => this.mark({ kind: 'task', id, status: data.status! }, put(check), () => ({ id, status: data.status } as Task));
+      return this.t(data.status === 'completed' ? this.completing(id, send) : send(false));
     }
-    return this.t(put);
+    return this.t(data.status === 'completed' ? this.completing(id, put) : put(false));
   }
   moveTask(id: number, status: Status, position: number) {
     if (id < 0) return of(asTask(this.outbox.updateTask(id, { status })!));
-    return this.mark({ kind: 'task', id, status }, this.http.patch<Task>(`${this.base}/tasks/${id}/move`, { status, position }), () => ({ id, status } as Task));
+    const send = (check: boolean) => this.mark({ kind: 'task', id, status },
+      this.http.patch<Task>(`${this.base}/tasks/${id}/move`, { status, position, ...(check && { check_blocked: true }) }), () => ({ id, status } as Task));
+    return status === 'completed' ? this.completing(id, send) : send(false);
   }
   deleteTask(id: number) {
     if (id < 0) { this.outbox.removeTask(id); return this.t(of(undefined as void)); }
@@ -112,6 +139,9 @@ export class ApiService {
   updateProject(id: number, data: Partial<Project>) { return this.http.put<Project>(`${this.base}/projects/${id}`, data); }
   deleteProject(id: number) { return this.http.delete<void>(`${this.base}/projects/${id}`); }
 
+  project(id: number) { return this.http.get<Project>(`${this.base}/projects/${id}`); }
+  /** Retrasa lo justo las tareas que empiezan antes de que acabe la que esperan. */
+  reschedule(projectId: number) { return this.t(this.http.post<{ moved: string[] }>(`${this.base}/projects/${projectId}/reschedule`, {})); }
   members(projectId: number) { return this.http.get<Member[]>(`${this.base}/projects/${projectId}/members`); }
   addMember(projectId: number, identifier: string, role: Role) { return this.http.post<Member[]>(`${this.base}/projects/${projectId}/members`, { identifier, role }); }
   updateMember(projectId: number, userId: number, role: Role) { return this.http.put<Member[]>(`${this.base}/projects/${projectId}/members/${userId}`, { role }); }

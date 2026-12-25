@@ -11,6 +11,7 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import Goal, GoalLink, Priority, Project, ProjectTemplate, Status, Task, User
 from ..services import google_calendar as gcal
+from ..services.dependencies import task_day
 from ..services.reminders import user_tz
 from .habits import local_today
 from .projects import _get as get_project, _with_stats
@@ -205,13 +206,6 @@ def delete_template(template_id: int, user: User = Depends(get_current_user), db
     db.commit()
 
 
-def _task_day(task: Task, tz) -> Optional[date]:
-    if not task.due_date:
-        return None
-    due = task.due_date if task.due_date.tzinfo else task.due_date.replace(tzinfo=timezone.utc)
-    return due.date() if task.all_day else due.astimezone(tz).date()
-
-
 @router.post("/from-project/{project_id}", status_code=201)
 def from_project(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Guarda un proyecto como plantilla: sus tareas principales, subtareas y fechas relativas a la primera."""
@@ -221,11 +215,11 @@ def from_project(project_id: int, user: User = Depends(get_current_user), db: Se
                                   Task.status != Status.ARCHIVED).order_by(Task.due_date.is_(None), Task.due_date, Task.position).all()
     if not tasks:
         raise HTTPException(400, "Este proyecto no tiene tareas que guardar")
-    days = [d for d in (_task_day(t, tz) for t in tasks) if d]
+    days = [d for d in (task_day(t, tz) for t in tasks) if d]
     start = min(days) if days else None
     items = []
     for t in tasks[:MAX_TASKS]:
-        d = _task_day(t, tz)
+        d = task_day(t, tz)
         subs = [s.title for s in db.query(Task).filter(Task.parent_task_id == t.id, Task.deleted_at.is_(None)).order_by(Task.position, Task.id)]
         items.append(TemplateTask(
             title=t.title, description=t.description, offset_days=(d - start).days if d and start else None,

@@ -218,6 +218,8 @@ class TaskCreate(BaseModel):
     recurrence: Recurrence = "none"
     reminder_minutes: Optional[int] = Field(None, ge=0, le=40320)
     assignee_id: Optional[int] = None
+    start_date: Optional[date] = None
+    blocked_by: List[int] = Field([], max_length=50)
 
 
 class TaskUpdate(BaseModel):
@@ -238,12 +240,16 @@ class TaskUpdate(BaseModel):
     reminder_minutes: Optional[int] = Field(None, ge=0, le=40320)
     assignee_id: Optional[int] = None
     time_spent_seconds: Optional[int] = Field(None, ge=0, le=36_000_000)  # corrección manual del tiempo
+    start_date: Optional[date] = None  # si solo cambia due_date, el inicio se mueve con él
+    blocked_by: Optional[List[int]] = Field(None, max_length=50)  # sustituye la lista entera
+    check_blocked: bool = False  # al completar: responder 409 si espera a otras tareas, en vez de completarla
     done_at: Optional[datetime] = None  # con status=completed: cuándo se completó de verdad (marcada sin conexión)
 
 
 class TaskMove(BaseModel):
     status: Status
     position: int = Field(ge=0)
+    check_blocked: bool = False
 
 
 class SubtaskOut(ORM):
@@ -282,6 +288,10 @@ class TaskOut(ORM):
     created_at: datetime
     updated_at: datetime
     subtasks: List[SubtaskOut] = []
+    start_date: Optional[date] = None
+    blocked_by: List[SubtaskOut] = []  # tareas a las que espera (también las ya hechas)
+    blocks: List[SubtaskOut] = []
+    unblocked: List[str] = []  # al completarla: títulos de las que ya se pueden empezar
 
     _tags = field_validator("tags", mode="before")(_split)
 

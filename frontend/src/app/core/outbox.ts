@@ -141,6 +141,7 @@ export class Outbox {
     return {
       ...t, ...(s && { status: s.status, completed_at: s.status === 'completed' ? s.at : null }),
       subtasks: t.subtasks?.map(x => (st.has(x.id) ? { ...x, status: st.get(x.id)!.status } : x)),
+      ...(t.blocked_by && { blocked_by: t.blocked_by.map(x => (st.has(x.id) ? { ...x, status: st.get(x.id)!.status } : x)) }),
     };
   }
   overPlan(p: DayPlanState): DayPlanState {
@@ -194,7 +195,7 @@ export function asTask(p: PendingTask): Task {
     tags: d.tags ?? [], position: -1, project_id: d.project_id ?? null, parent_task_id: null, note_id: null, google_event_id: null,
     recurrence: d.recurrence ?? 'none', reminder_minutes: d.reminder_minutes ?? null, difficulty: d.difficulty ?? 2, time_spent_seconds: 0, user_id: 0, owner_name: '',
     assignee_id: d.assignee_id ?? null, assignee_name: null, can_edit: true, created_at: p.created_at, updated_at: p.created_at,
-    subtasks: [], pending: true,
+    start_date: d.start_date ?? null, subtasks: [], pending: true,
   };
 }
 
