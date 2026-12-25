@@ -115,10 +115,10 @@ export class ContactComponent {
     });
   }
 
-  run(o: Observable<ContactDetail>, done?: () => void) {
+  run(o: Observable<ContactDetail>, failed?: () => void) {
     o.subscribe({
-      next: c => { this.contact.set(c); done?.(); },
-      error: e => { this.toast.error(e, 'No se pudo guardar'); const c = this.contact(); if (c) this.contact.set({ ...c }); },
+      next: c => this.contact.set(c),
+      error: e => { this.toast.error(e, 'No se pudo guardar'); failed?.(); const c = this.contact(); if (c) this.contact.set({ ...c }); },
     });
   }
   save(data: ContactInput) { const c = this.contact(); if (c) this.run(this.api.updateContact(c.id, data)); }
@@ -132,8 +132,19 @@ export class ContactComponent {
     const c = this.contact();
     if (c && (b || c.birthday)) this.save({ birthday: b });
   }
-  addGift() { const c = this.contact(), text = this.gift.trim(); if (c && text) this.run(this.api.addGift(c.id, text), () => (this.gift = '')); }
-  addTalk() { const c = this.contact(); if (c) this.run(this.api.addTalk(c.id, { ...this.talk, note: this.talk.note.trim() }), () => (this.talk = { note: '', day: today() })); }
+  // El campo se vacía al enviar, no al responder: así no se borra lo siguiente que ya se esté escribiendo
+  addGift() {
+    const c = this.contact(), text = this.gift.trim();
+    if (!c || !text) return;
+    this.gift = '';
+    this.run(this.api.addGift(c.id, text), () => (this.gift ||= text));
+  }
+  addTalk() {
+    const c = this.contact(), sent = { ...this.talk, note: this.talk.note.trim() };
+    if (!c) return;
+    this.talk = { note: '', day: today() };
+    this.run(this.api.addTalk(c.id, sent), () => { if (!this.talk.note) this.talk = sent; });
+  }
   remove() {
     const c = this.contact();
     if (!c || !confirm(`¿Eliminar a «${c.name}» con sus notas e ideas de regalo?`)) return;

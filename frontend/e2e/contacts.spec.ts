@@ -102,3 +102,19 @@ test('contactos: importar un .vcf eligiendo a quién traer', async ({ browser })
   expect(sent.join()).toContain('Ana Gil');
   expect(sent.join()).not.toContain('Fontanero');
 });
+
+test.describe('con el servidor lento', () => {
+  test.use({ serviceWorkers: 'block' });
+  test('contactos: escribir la siguiente idea no se pierde al llegar la respuesta', async ({ browser }) => {
+    const { page, api } = await register(browser, 'lento');
+    const c = await api('POST', '/contacts', { name: 'Bea' });
+    await page.goto(`/contacts/${c.id}`);
+    await page.route('**/gifts', async r => { await new Promise(ok => setTimeout(ok, 600)); await r.continue(); });
+    const field = page.getByLabel('Nueva idea de regalo');
+    await field.fill('Tetera');
+    await field.press('Enter');
+    await field.fill('Libro');
+    await expect(page.getByRole('checkbox', { name: 'Regalado: Tetera' })).toBeVisible();
+    await expect(field).toHaveValue('Libro');
+  });
+});
