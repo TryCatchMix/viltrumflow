@@ -18,11 +18,12 @@ def test_migrations_match_models(client):
     with engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
         if conn.dialect.name == "sqlite":
-            # tasks.assignee_id se añadió con REFERENCES en la propia columna (única forma en SQLite) y la
+            # Estas columnas se añadieron con REFERENCES en la propia columna (única forma en SQLite) y la
             # reflexión de SQLAlchemy no lee su ON DELETE: se descarta ese falso positivo y se comprueba con PRAGMA.
-            diff = [d for d in diff if not (d[0] in ("add_fk", "remove_fk") and [c.name for c in d[1].columns] == ["assignee_id"])]
+            added = {"assignee_id", "timer_user_id"}
+            diff = [d for d in diff if not (d[0] in ("add_fk", "remove_fk") and {c.name for c in d[1].columns} <= added)]
             rules = {r[3]: r[6] for r in conn.execute(text("PRAGMA foreign_key_list('tasks')"))}
-            assert rules["assignee_id"] == "SET NULL"
+            assert all(rules[c] == "SET NULL" for c in added)
     assert diff == []
 
 
@@ -57,4 +58,4 @@ def test_legacy_database_without_version_table_is_stamped():
     init_db()
     with engine.connect() as conn:
         assert "recurrence" in {c["name"] for c in inspect(conn).get_columns("tasks")}
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0020"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0021"

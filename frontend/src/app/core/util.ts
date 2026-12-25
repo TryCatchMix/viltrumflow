@@ -86,6 +86,19 @@ export function formatDuration(seconds: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
 }
+/** Minutos a partir de lo escrito: «1:30», «1 h 30», «1h30m», «1,5 h», «45 min», «45». Sin unidad, son minutos (con decimales, horas). */
+export function parseDuration(text: string): number | null {
+  const s = text.trim().toLowerCase().replace(',', '.');
+  let m = s.match(/^(\d{1,2}):([0-5]\d)$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  m = s.match(/^(\d+(?:\.\d+)?)\s*(?:h|hs|hora|horas)(?:\s*y)?\s*(?:(\d{1,2})\s*(?:m|min|minutos?)?|(media))?$/);
+  if (m) return Math.round(Number(m[1]) * 60) + (m[3] ? 30 : Number(m[2] ?? 0));
+  if (/^media hora$/.test(s)) return 30;
+  m = s.match(/^(\d+)\s*(?:m|min|minutos?)?$/);
+  if (m) return Number(m[1]);
+  m = s.match(/^(\d+\.\d+)$/);
+  return m ? Math.round(Number(m[1]) * 60) : null;
+}
 /** Segundos registrados en una tarea, contando el cronómetro si está en marcha. */
 export function spentSeconds(t: { time_spent_seconds: number; timer_started_at?: string | null }, now = Date.now()): number {
   return t.time_spent_seconds + (t.timer_started_at ? Math.max(0, (now - new Date(t.timer_started_at).getTime()) / 1000) : 0);

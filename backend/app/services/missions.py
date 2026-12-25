@@ -15,7 +15,8 @@ PER_WEEK = 3
 
 def _window(user: User, week: date):
     tz = user_tz(user)
-    return datetime.combine(week, time.min, tzinfo=tz), datetime.combine(week + timedelta(days=7), time.min, tzinfo=tz)
+    # En UTC: SQLite compara las horas como texto, sin tener en cuenta la zona
+    return tuple(datetime.combine(d, time.min, tzinfo=tz).astimezone(timezone.utc) for d in (week, week + timedelta(days=7)))
 
 
 def _aware(dt: datetime) -> datetime:

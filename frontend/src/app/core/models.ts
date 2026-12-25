@@ -120,6 +120,24 @@ export interface RecurringExpense {
 }
 export type RecurringInput = Partial<Omit<RecurringExpense, 'id' | 'finished' | 'monthly_cents'>>;
 
+// ---------- Informe de tiempo ----------
+export type TimeSource = 'pomodoro' | 'timer' | 'manual';
+export interface TimeEntry {
+  /** null en los bloques de concentración: no se editan. */
+  id: number | null; source: TimeSource; day: string; seconds: number; task_id: number | null; title: string;
+  project_id: number | null; project: string | null; color: string | null; tags: string[];
+}
+export interface TimeReport {
+  start: string; end: string; seconds: number;
+  days: { day: string; pomodoro: number; timer: number; manual: number }[];
+  by_project: { id: number | null; name: string; color: string | null; seconds: number }[];
+  by_tag: { tag: string; seconds: number }[];
+  by_task: { id: number | null; title: string; project: string | null; seconds: number }[];
+  entries: TimeEntry[]; tags: string[];
+}
+export interface TimeQuery { start: string; end: string; project_id?: number | null; tag?: string; }
+export interface TimeEntryInput { day: string; seconds: number; title: string; task_id: number | null; project_id: number | null; tags: string[]; }
+
 // ---------- Contactos ----------
 export interface Birthday { day: number; month: number; year: number | null; }
 export interface Contact {

@@ -89,7 +89,7 @@ def stats(days: int = Query(14, ge=7, le=90), user: User = Depends(get_current_u
     tz = user_tz(user)
     today = datetime.now(timezone.utc).astimezone(tz).date()
     start = today - timedelta(days=days - 1)
-    since = datetime.combine(start, datetime.min.time(), tzinfo=tz)
+    since = datetime.combine(start, datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
     sessions = db.query(PomodoroSession).filter(PomodoroSession.user_id == user.id, PomodoroSession.ended_at >= since)\
         .order_by(PomodoroSession.ended_at.desc()).all()
     per_day, per_task = defaultdict(lambda: [0, 0]), defaultdict(int)

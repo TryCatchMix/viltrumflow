@@ -9,11 +9,12 @@ from .. import schemas
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Comment, Note, Priority, Status, Task, User
-from ..services import access, dependencies, game, mailer
+from ..services import access, dependencies, game, mailer, timelog
 from ..services import google_calendar as gcal
 from ..services.clock import marked_at
 from ..services.recurrence import spawn_next
 from ..services.reminders import user_tz
+from ..services.expenses import local_today
 
 router = APIRouter()
 
@@ -122,7 +123,7 @@ def set_status(db: Session, user: User, task: Task, status: Status) -> Optional[
     """Cambia solo el estado, con todo lo que conlleva. Devuelve la siguiente repetición si se ha creado."""
     if task.status == status:
         return None
-    _apply_status(task, status)
+    _apply_status(db, user, task, status)
     db.commit()
     db.refresh(task)
     gcal.auto_sync(db, task.owner, task)
@@ -130,14 +131,11 @@ def set_status(db: Session, user: User, task: Task, status: Status) -> Optional[
     return _after_complete(db, task)
 
 
-def _apply_status(task: Task, status: Status, done_at: Optional[datetime] = None) -> None:
+def _apply_status(db: Session, user: User, task: Task, status: Status, done_at: Optional[datetime] = None) -> None:
     if status == Status.COMPLETED and task.status != Status.COMPLETED:
         task.completed_at = marked_at(done_at)
         task.snoozed_until = None
-        if task.timer_started_at:  # una tarea terminada no sigue contando tiempo
-            started = task.timer_started_at if task.timer_started_at.tzinfo else task.timer_started_at.replace(tzinfo=timezone.utc)
-            task.time_spent_seconds = (task.time_spent_seconds or 0) + max(0, int((task.completed_at - started).total_seconds()))
-            task.timer_started_at = None
+        timelog.stop_timer(db, user, task, task.completed_at)  # una tarea terminada no sigue contando tiempo
     elif status != Status.COMPLETED:
         task.completed_at = None
     task.status = status
@@ -228,7 +226,7 @@ def create_task(data: schemas.TaskCreate, user: User = Depends(get_current_user)
     _check_start(user, task)
     if data.blocked_by:
         dependencies.set_blockers(db, task, data.blocked_by)
-    _apply_status(task, data.status)
+    _apply_status(db, user, task, data.status)
     # Las nuevas van al principio de su columna
     first = db.query(Task.position).filter(Task.user_id == user.id, Task.status == data.status).order_by(Task.position).first()
     task.position = (first[0] - 1) if first else 0
@@ -280,10 +278,12 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
         if k == "status":
             if v != task.status:
                 changed.add(k)
-            _apply_status(task, v, done_at)
+            _apply_status(db, user, task, v, done_at)
             continue
         if k == "tags":
             v = _tags(v)
+        if k == "time_spent_seconds":
+            timelog.correct(db, user, task, v, local_today(user))
         if getattr(task, k) != v:
             changed.add(k)
         setattr(task, k, v)
@@ -321,7 +321,7 @@ def move_task(task_id: int, data: schemas.TaskMove, user: User = Depends(get_cur
     was_done = task.status == Status.COMPLETED
     if data.check_blocked and not was_done and data.status == Status.COMPLETED:
         _check_blocked(task)
-    _apply_status(task, data.status)
+    _apply_status(db, user, task, data.status)
     column = db.query(Task).filter(
         access.visible_tasks(db, user), Task.parent_task_id.is_(None), Task.deleted_at.is_(None),
         Task.status == data.status, Task.id != task.id,
@@ -342,24 +342,18 @@ def move_task(task_id: int, data: schemas.TaskMove, user: User = Depends(get_cur
     return _out(db, user, task)
 
 
-def _stop_timer(task: Task, now: datetime) -> None:
-    if task.timer_started_at:
-        started = task.timer_started_at if task.timer_started_at.tzinfo else task.timer_started_at.replace(tzinfo=timezone.utc)
-        task.time_spent_seconds += max(0, int((now - started).total_seconds()))
-        task.timer_started_at = None
-
-
 @router.post("/{task_id}/timer/start", response_model=schemas.TaskOut)
 def start_timer(task_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Arranca el cronómetro de la tarea. Solo hay uno en marcha por persona: el anterior se detiene."""
     task = _get(db, user, task_id, write=True)
     now = datetime.now(timezone.utc)
-    running = db.query(Task).filter(Task.timer_started_at.isnot(None), access.responsible(user), Task.id != task.id).all()
+    mine = or_(Task.timer_user_id == user.id, Task.timer_user_id.is_(None) & access.responsible(user))
+    running = db.query(Task).filter(Task.timer_started_at.isnot(None), mine, Task.id != task.id).all()
     for other in running:
         if access.can_edit(db, user, other):
-            _stop_timer(other, now)
+            timelog.stop_timer(db, user, other, now)
     if not task.timer_started_at:
-        task.timer_started_at = now
+        task.timer_started_at, task.timer_user_id = now, user.id
     db.commit()
     db.refresh(task)
     return _out(db, user, task)
@@ -368,7 +362,7 @@ def start_timer(task_id: int, user: User = Depends(get_current_user), db: Sessio
 @router.post("/{task_id}/timer/stop", response_model=schemas.TaskOut)
 def stop_timer(task_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     task = _get(db, user, task_id, write=True)
-    _stop_timer(task, datetime.now(timezone.utc))
+    timelog.stop_timer(db, user, task, datetime.now(timezone.utc))
     db.commit()
     db.refresh(task)
     return _out(db, user, task)
@@ -384,6 +378,7 @@ def delete_task(task_id: int, user: User = Depends(get_current_user), db: Sessio
         return
     owner, event_ids = task.owner, [task.google_event_id] if task.google_event_id else []
     now = datetime.now(timezone.utc)
+    timelog.stop_timer(db, user, task, now)
     task.deleted_at, task.google_event_id = now, None
     for s in task.subtasks:
         s.deleted_at = now

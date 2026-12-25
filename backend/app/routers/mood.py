@@ -110,7 +110,7 @@ def _avg(values: List[float], digits: int = 1) -> Optional[float]:
 def _activity(db: Session, user: User, first: date, last: date) -> Tuple[Dict[date, dict], List[int], List[int]]:
     """Por día: tareas completadas, % de rutinas diarias cumplidas y minutos de enfoque. También, por hora."""
     tz = user_tz(user)
-    since = datetime.combine(first, datetime.min.time(), tzinfo=tz) - timedelta(days=1)
+    since = datetime.combine(first, datetime.min.time(), tzinfo=tz).astimezone(timezone.utc) - timedelta(days=1)
     per_day = defaultdict(lambda: {"tasks": 0, "focus": 0.0, "due": 0, "done": 0})
     hours_tasks, hours_focus = [0] * 24, [0.0] * 24
     for (created,) in db.query(XpEvent.created_at).filter(

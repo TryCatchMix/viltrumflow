@@ -8,7 +8,7 @@ import { ToastService } from './toast.service';
 import { Cancelled, isOffline, quoteList, waitingFor } from './util';
 import { environment } from '../../environments/environment';
 import {
-  BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
+  TimeEntryInput, TimeQuery, TimeReport, BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
   CalendarEvent, CalendarInfo, CalendarStatus, ChecklistItem, Mention, NoteVersion, Comment, Graph, ImportResult, Member, Note, NoteSummary, Overview, Project,
   Reminder, Role, SearchResult, TrashItem, Status, TagCount, Task, TaskInput,
 } from './models';
@@ -341,6 +341,14 @@ export class ApiService {
   createExpenseCategory(data: { name: string; emoji: string }) { return this.e(this.http.post<ExpenseCategory>(`${this.base}/expenses/categories`, data)); }
   updateExpenseCategory(id: number, data: { name: string; emoji: string }) { return this.e(this.http.put<ExpenseCategory>(`${this.base}/expenses/categories/${id}`, data)); }
   deleteExpenseCategory(id: number) { return this.e(this.http.delete<void>(`${this.base}/expenses/categories/${id}`)); }
+
+  // Informe de tiempo
+  timeReport(q: TimeQuery) { return this.http.get<TimeReport>(`${this.base}/time/report`, { params: params({ ...q }) }); }
+  timeCsv(q: TimeQuery) { return this.http.get(`${this.base}/time/report.csv`, { params: params({ ...q }), responseType: 'blob' }); }
+  saveTimeEntry(data: TimeEntryInput, id?: number) {
+    return this.t(id ? this.http.put<{ id: number }>(`${this.base}/time/entries/${id}`, data) : this.http.post<{ id: number }>(`${this.base}/time/entries`, data));
+  }
+  deleteTimeEntry(id: number) { return this.t(this.http.delete<void>(`${this.base}/time/entries/${id}`)); }
 
   // Contactos
   contacts() { return this.http.get<Contact[]>(`${this.base}/contacts`); }

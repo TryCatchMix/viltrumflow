@@ -98,8 +98,7 @@ def summary(week: Optional[date] = Query(None, alias="week_start"), user: User =
     if week > week_start(today):
         raise HTTPException(400, "Esa semana aún no ha empezado")
     end = week + timedelta(days=6)
-    since = datetime.combine(week, time.min, tzinfo=tz)
-    until = datetime.combine(end + timedelta(days=1), time.min, tzinfo=tz)
+    since, until = (datetime.combine(d, time.min, tzinfo=tz).astimezone(timezone.utc) for d in (week, end + timedelta(days=1)))
     roles = access.project_roles(db, user)
     mine = db.query(Task).filter(
         access.visible_tasks(db, user, roles), access.responsible(user), Task.parent_task_id.is_(None), Task.deleted_at.is_(None),

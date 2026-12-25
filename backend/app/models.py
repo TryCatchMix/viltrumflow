@@ -179,6 +179,7 @@ class Task(TimestampMixin, Base):
     # Registro de tiempo: segundos acumulados y, si el cronómetro está en marcha, cuándo arrancó
     time_spent_seconds: Mapped[int] = mapped_column(Integer, default=0)
     timer_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    timer_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # quién lo puso en marcha
 
     # Responsable dentro de un proyecto compartido; assigned_notified_at evita avisarle dos veces
     assignee_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
@@ -650,6 +651,25 @@ class PomodoroSession(Base):
     task_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     seconds: Mapped[int] = mapped_column(Integer)
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class TimeEntry(Base):
+    """Tiempo con fecha: del cronómetro de una tarea o apuntado a mano. Los bloques de concentración van aparte."""
+
+    __tablename__ = "time_entries"
+    __table_args__ = (Index("ix_time_entries_user_day", "user_id", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    task_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), index=True)
+    # Con tarea, son los que tenía al apuntarlo: se usan si más tarde se elimina
+    project_id: Mapped[Optional[int]] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(String(200))
+    tags: Mapped[str] = mapped_column(String(500), default="")
+    day: Mapped[date] = mapped_column(Date)
+    seconds: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(10))  # timer | manual
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class PushSubscription(Base):

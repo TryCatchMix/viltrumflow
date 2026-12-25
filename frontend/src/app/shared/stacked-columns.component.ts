@@ -28,10 +28,10 @@ export interface StackSeries { name: string; color: string; values: number[]; }
       }
     </div>
   </div>
-  <div class="x" aria-hidden="true"><span class="pad"></span>@for (l of labels(); track $index) { <span [class.sel]="selected === $index">{{ l.slice(0, 1) }}<small>{{ l.slice(1) }}</small></span> }</div>`,
+  <div class="x" aria-hidden="true"><span class="pad"></span>@for (l of labels(); track $index) { <span [class.sel]="selected === $index" [class.num]="digit(l)">@if (digit(l)) { {{ l }} } @else { {{ l.slice(0, 1) }}<small>{{ l.slice(1) }}</small> }</span> }</div>`,
   styles: [`
     :host { display: block; container-type: inline-size; }
-    .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-bottom: 14px; span { display: inline-flex; align-items: center; gap: 6px; } }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin-bottom: 14px; span { display: inline-flex; align-items: center; gap: 6px; } }
     i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
     .chart { display: flex; gap: 8px; height: 170px; }
     .axis, .pad { width: 58px; flex: none; }
@@ -45,7 +45,7 @@ export interface StackSeries { name: string; color: string; values: number[]; }
     .tip { position: absolute; bottom: calc(100% - 40px); left: 60%; z-index: 3; pointer-events: none; white-space: nowrap; background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 10px; font-size: 12px; box-shadow: var(--shadow); display: grid; gap: 2px; text-align: left; color: var(--text-2);
       &.flip { left: auto; right: 60%; } strong { color: var(--text); font-weight: 500; }
       .r { display: flex; align-items: center; gap: 6px; } b { margin-left: auto; padding-left: 14px; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; } .total { border-top: 1px solid var(--border); padding-top: 2px; } }
-    .x { display: flex; gap: 0; margin-top: 5px; font-size: 11px; color: var(--text-3); span:not(.pad) { flex: 1; min-width: 0; text-align: center; overflow: hidden; } .pad { margin-right: 8px; } .sel { color: var(--text); font-weight: 600; } small { font-size: inherit; } }
+    .x { display: flex; gap: 0; margin-top: 5px; font-size: 11px; color: var(--text-3); span:not(.pad) { flex: 1; min-width: 0; text-align: center; overflow: hidden; } span.num:not(.pad) { display: flex; justify-content: center; overflow: visible; white-space: nowrap; } .pad { margin-right: 8px; } .sel { color: var(--text); font-weight: 600; } small { font-size: inherit; } }
     @container (max-width: 420px) { .x small { display: none; } }
   `],
 })
@@ -62,6 +62,8 @@ export class StackedColumnsComponent {
   unit = input(1);
   @Output() pick = new EventEmitter<number>();
   hover = signal(-1);
+  /** Los números no se abrevian a su primera cifra cuando falta sitio. */
+  digit = (l: string) => /^\d/.test(l);
 
   totals = computed(() => this.labels().map((_, i) => this.series().reduce((n, s) => n + (s.values[i] ?? 0), 0)));
   max = computed(() => {

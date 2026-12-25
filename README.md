@@ -32,6 +32,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Listas reutilizables** | Compra, maleta, «antes de salir»…: marcar, quitar lo comprado o desmarcar todo, «lo de siempre» y listas compartidas |
 | **Gastos** | Apuntar un gasto en segundos (también sin conexión), suscripciones y recibos que se anotan solos, aviso antes del cobro, categorías y presupuesto mensual |
 | **Dependencias y cronograma** | Tareas que esperan a otras del mismo proyecto, aviso al completar una bloqueada y cronograma (Gantt) por proyecto con barras que se arrastran |
+| **Informe de tiempo** | Horas por fechas, proyecto, tarea y etiqueta, sumando concentración, cronómetro y lo apuntado a mano; se descarga en CSV |
 | **Contactos** | Cumpleaños en el calendario y con aviso previo, ideas de regalo, notas y recordatorio de con quién hace tiempo que no hablas; a mano o desde un archivo `.vcf` |
 | **Captura por voz** | Micrófono en Tareas, Hoy, Plan del día y Listas: «llamar al dentista mañana a las diez y media prioridad alta» |
 | **Plantillas de proyecto** | Proyectos con sus tareas y subtareas ya hechas («Mudanza», «Preparar un examen», «Viaje»…) y fechas relativas al día de inicio; guarda los tuyos como plantilla |
@@ -276,6 +277,19 @@ salir de casa**, o de una vacía.
   Si una empieza antes de que acabe la que espera, **Ajustar fechas** retrasa lo justo esa y las siguientes.
 - Al cambiar una tarea de proyecto se quitan sus dependencias. Las plantillas de proyecto no las guardan.
 
+## Informe de tiempo
+
+En **Progreso → Informe de tiempo**. Cada persona ve solo sus horas, también en los proyectos compartidos.
+
+- **De dónde sale**: los bloques de Enfoque, el cronómetro de las tareas y lo que se apunta con **Apuntar tiempo** (una reunión,
+  algo hecho lejos de la pantalla). Se escribe como `1:30`, `45 min` o `2 h`.
+- **Qué muestra**: total, media, horas por día, semana o mes según el periodo (un año como máximo), y reparto por proyecto, tarea y
+  etiqueta. Lo que tiene varias etiquetas cuenta en cada una.
+- **CSV**: con punto y coma y coma decimal, para abrirlo directamente en Excel en español.
+- El cronómetro cuenta en el día en que se puso en marcha. Corregir a mano el tiempo de una tarea añade la diferencia hoy, o la
+  quita de lo último apuntado. Los bloques de Enfoque no se editan desde aquí.
+- El tiempo de cronómetro anterior a esta versión solo tenía el total, sin fecha: sigue en cada tarea, pero no sale en el informe.
+
 ## Gastos
 
 En **Personal → Gastos**. Solo los ve su dueño: no hay gastos compartidos ni conexión con bancos.
@@ -510,6 +524,7 @@ Todas las rutas cuelgan de `/api/v1` y, salvo registro e inicio de sesión, requ
 | Plantillas de proyecto | `GET/POST /project-templates` · `PUT/DELETE /project-templates/{id}` · `POST /project-templates/from-project/{id}` · `POST /project-templates/apply` |
 | Diario | `GET /mood` · `PUT/DELETE /mood/{día}` · `GET /mood/insights` |
 | Gastos | `GET /expenses?month=AAAA-MM` · `POST /expenses` · `PUT/DELETE /expenses/{id}` · `GET/POST /expenses/recurring` · `PUT/DELETE /expenses/recurring/{id}` · `POST /expenses/categories` · `PUT/DELETE /expenses/categories/{id}` |
+| Informe de tiempo | `GET /time/report?start=&end=&project_id=&tag=` · `GET /time/report.csv` (mismos filtros) · `POST /time/entries` · `PUT/DELETE /time/entries/{id}` |
 | Contactos | `GET/POST /contacts` · `GET/PUT/DELETE /contacts/{id}` · `GET /contacts/birthdays?start=&end=` · `POST /contacts/import` · `POST /contacts/{id}/gifts` · `PUT/DELETE /contacts/gifts/{id}` · `POST /contacts/{id}/talks` · `DELETE /contacts/talks/{id}` |
 | Objetivos | `GET/POST /goals` · `GET/PUT/DELETE /goals/{id}` · `POST /goals/{id}/complete` · `POST /goals/{id}/reopen` · `POST /goals/{id}/milestones` · `PUT/DELETE /goals/milestones/{id}` · `POST /goals/{id}/links` · `DELETE /goals/{id}/links/{kind}/{ref_id}` · `GET /goals/for/{kind}/{ref_id}` |
 | Misiones y recompensas | `GET /game/wallet` · `POST /game/freezes/buy` · `GET /game/missions` · `POST /game/missions/{key}/claim` · `GET/POST /game/rewards` · `PUT/DELETE /game/rewards/{id}` · `POST /game/rewards/{id}/redeem` · `GET /game/coins/history` · `DELETE /game/coins/{id}` |
