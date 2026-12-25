@@ -1,4 +1,5 @@
 import { Component, OnDestroy, computed, effect, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
@@ -119,7 +120,7 @@ export function spokenToItems(text: string): string {
             }
           </ul>
         }
-        <p class="muted small foot">Actualizada {{ rel(l.updated_at) }}. Funciona sin conexión para consultarla; los cambios necesitan red.</p>
+        <p class="muted small foot">Actualizada {{ rel(l.updated_at) }}. Funciona sin conexión: lo que añadas o marques se envía al volver la red.</p>
 
         @if (sharing()) {
           <div class="backdrop" (click)="sharing.set(false)">
@@ -223,6 +224,7 @@ export class ListsComponent implements OnDestroy {
     });
   }
   ngOnDestroy() { clearInterval(this.timer); }
+  private onSync = this.api.synced.pipe(takeUntilDestroyed()).subscribe(() => { const id = this.id(); id ? this.loadOne(+id, true) : this.loadAll(); });
 
   others(l: ItemListDetail) { return l.members.filter(m => !m.owner || !l.is_owner).map(m => m.name).filter(n => n).slice(0, 3).join(', '); }
 
@@ -257,13 +259,13 @@ export class ListsComponent implements OnDestroy {
   }
 
   add() { const t = this.newItem.trim(); if (t) { this.newItem = ''; this.addText(t); } }
-  addText(text: string) { const l = this.cur(); if (l) this.run(this.api.addListItems(l.id, text)); }
+  addText(text: string) { const l = this.cur(); if (l) this.run(this.api.addListItems(l, text)); }
   toggle(i: ListEntry, checked: boolean) {
     // Optimista: en el súper no hay que esperar a la red para ver el cambio
     this.cur.update(l => l && { ...l, pending: l.pending + (checked ? -1 : 1), items: l.items.map(x => (x.id === i.id ? { ...x, checked } : x)) });
-    this.api.updateListItem(i.id, { checked }).subscribe({ next: l => this.cur.set(l), error: e => { this.toast.error(e); this.loadOne(this.cur()!.id); } });
+    this.api.checkListItem(this.cur()!, i.id, checked).subscribe({ next: l => this.cur.set(l), error: e => { this.toast.error(e); this.loadOne(this.cur()!.id); } });
   }
-  forget(i: ListEntry) { this.run(this.api.forgetListItem(i.id)); }
+  forget(i: ListEntry) { this.run(this.api.forgetListItem(this.cur()!, i.id)); }
   clearChecked() { const l = this.cur(); if (l) this.run(this.api.clearChecked(l.id)); }
   uncheckAll() { const l = this.cur(); if (l) this.run(this.api.uncheckAll(l.id)); }
 

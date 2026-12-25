@@ -1,8 +1,9 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, Subject, of } from 'rxjs';
-import { map, tap } from 'rxjs/operators';
-import { Outbox, asNote, asTask } from './outbox';
+import { Observable, Subject, defer, of, throwError } from 'rxjs';
+import { catchError, map, tap, timeout } from 'rxjs/operators';
+import { Mark, Outbox, asNote, asTask, markKey } from './outbox';
+import { isOffline } from './util';
 import { environment } from '../../environments/environment';
 import {
   CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
@@ -10,6 +11,8 @@ import {
   Reminder, Role, SearchResult, TrashItem, Status, TagCount, Task, TaskInput,
 } from './models';
 
+const MARK_TIMEOUT_MS = 8000;
+interface HabitResult { item: HabitDayItem | null; xp_gained: number; }
 type Query = Record<string, string | number | boolean | null | undefined>;
 
 function params(q?: Query): HttpParams {
@@ -32,6 +35,35 @@ export class ApiService {
   /** La experiencia puede haber cambiado (rutina marcada); las tareas avisan por `tasksChanged`. */
   readonly xpChanged = new Subject<void>();
   readonly moodChanged = new Subject<void>();
+  /** Se han enviado cosas marcadas sin conexión: las vistas abiertas deben volver a leer del servidor. */
+  readonly synced = new Subject<void>();
+
+  /**
+   * Marcar algo funciona siempre. Sin red —o con tan mala cobertura que no hay respuesta— queda en el dispositivo
+   * y se envía después; repetir el envío es inocuo porque se manda el estado final, no el cambio.
+   */
+  private mark<T>(m: Mark, request: Observable<T>, local: () => T): Observable<T> {
+    return defer(() => {
+      const at = new Date().toISOString();
+      const keep = () => { this.outbox.mark(m, at); return of(local()); };
+      if (!navigator.onLine) return keep();
+      return request.pipe(
+        timeout(MARK_TIMEOUT_MS),
+        tap(() => this.outbox.unmark(markKey(m))),
+        catchError(e => (isOffline(e) ? keep() : throwError(() => e))),
+      );
+    });
+  }
+  /** Envía una marca guardada, con la hora a la que se hizo. */
+  sendMark(m: Mark, at: string): Observable<unknown> {
+    const o: Observable<unknown> = m.kind === 'task' ? this.http.put(`${this.base}/tasks/${m.id}`, { status: m.status, done_at: at })
+      : m.kind === 'item' ? this.http.patch(`${this.base}/lists/items/${m.id}`, { checked: m.checked })
+      : m.count !== undefined ? this.http.put(`${this.base}/habits/${m.id}/count`, { day: m.day, count: m.count, at })
+      : this.http.put(`${this.base}/habits/${m.id}/check`, { day: m.day, checked: m.checked, at });
+    return o.pipe(timeout(MARK_TIMEOUT_MS * 2));
+  }
+  sendListItems(list: number, text: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${list}/items`, { text }).pipe(timeout(MARK_TIMEOUT_MS * 2)); }
+
   private t = <T>(o: Observable<T>) => o.pipe(tap(() => this.tasksChanged.next()));
   private n = <T>(o: Observable<T>) => o.pipe(tap(() => this.notesChanged.next()));
 
@@ -40,9 +72,10 @@ export class ApiService {
   tasks(q?: Query) {
     return this.http.get<Task[]>(`${this.base}/tasks`, { params: params(q) }).pipe(
       map(list => (q?.['note_id'] || q?.['assigned_to_me'] ? list : [...this.outbox.tasks().map(asTask), ...list])),
+      map(list => list.map(t => this.outbox.overTask(t))),
     );
   }
-  task(id: number) { return this.http.get<Task>(`${this.base}/tasks/${id}`); }
+  task(id: number) { return this.http.get<Task>(`${this.base}/tasks/${id}`).pipe(map(t => this.outbox.overTask(t))); }
   createTask(data: TaskInput) {
     // Sin conexión, la tarea se guarda en el dispositivo y se envía al reconectar (las subtareas necesitan a su padre)
     if (!navigator.onLine && !data.parent_task_id) return this.t(of(asTask(this.outbox.addTask(data))));
@@ -52,11 +85,16 @@ export class ApiService {
   postTask(data: TaskInput) { return this.http.post<Task>(`${this.base}/tasks`, data); }
   updateTask(id: number, data: TaskInput) {
     if (id < 0) return this.t(of(asTask(this.outbox.updateTask(id, data)!)));
-    return this.t(this.http.put<Task>(`${this.base}/tasks/${id}`, data));
+    const put = this.http.put<Task>(`${this.base}/tasks/${id}`, data);
+    // Cambiar solo el estado se puede hacer sin red; editar el resto podría pisar cambios de otra persona
+    if (data.status && Object.keys(data).length === 1) {
+      return this.t(this.mark({ kind: 'task', id, status: data.status }, put, () => ({ id, status: data.status } as Task)));
+    }
+    return this.t(put);
   }
   moveTask(id: number, status: Status, position: number) {
     if (id < 0) return of(asTask(this.outbox.updateTask(id, { status })!));
-    return this.http.patch<Task>(`${this.base}/tasks/${id}/move`, { status, position });
+    return this.mark({ kind: 'task', id, status }, this.http.patch<Task>(`${this.base}/tasks/${id}/move`, { status, position }), () => ({ id, status } as Task));
   }
   deleteTask(id: number) {
     if (id < 0) { this.outbox.removeTask(id); return this.t(of(undefined as void)); }
@@ -149,15 +187,18 @@ export class ApiService {
 
   // Rutinas
   habits(includeArchived = false) { return this.http.get<Habit[]>(`${this.base}/habits`, { params: params({ include_archived: includeArchived }) }); }
-  habitsOfDay(day: string) { return this.http.get<HabitDayItem[]>(`${this.base}/habits/day`, { params: params({ day }) }); }
+  habitsOfDay(day: string) { return this.http.get<HabitDayItem[]>(`${this.base}/habits/day`, { params: params({ day }) }).pipe(map(l => this.outbox.overHabits(day, l))); }
   createHabit(data: HabitInput) { return this.http.post<Habit>(`${this.base}/habits`, data); }
   updateHabit(id: number, data: HabitInput) { return this.http.put<Habit>(`${this.base}/habits/${id}`, data); }
   deleteHabit(id: number) { return this.http.delete<void>(`${this.base}/habits/${id}`); }
+  /** `item` es null si se ha quedado en el dispositivo a la espera de red. */
   checkHabit(id: number, day: string, checked: boolean) {
-    return this.http.put<{ item: HabitDayItem; xp_gained: number }>(`${this.base}/habits/${id}/check`, { day, checked }).pipe(tap(() => this.xpChanged.next()));
+    return this.mark<HabitResult>({ kind: 'habit', id, day, checked }, this.http.put<HabitResult>(`${this.base}/habits/${id}/check`, { day, checked }), () => ({ item: null, xp_gained: 0 }))
+      .pipe(tap(() => this.xpChanged.next()));
   }
   habitCount(id: number, day: string, count: number) {
-    return this.http.put<{ item: HabitDayItem; xp_gained: number }>(`${this.base}/habits/${id}/count`, { day, count }).pipe(tap(() => this.xpChanged.next()));
+    return this.mark<HabitResult>({ kind: 'habit', id, day, count }, this.http.put<HabitResult>(`${this.base}/habits/${id}/count`, { day, count }), () => ({ item: null, xp_gained: 0 }))
+      .pipe(tap(() => this.xpChanged.next()));
   }
   habitStats(days: number) { return this.http.get<HabitStats>(`${this.base}/habits/stats`, { params: params({ days }) }); }
 
@@ -185,21 +226,32 @@ export class ApiService {
   }
 
   // Listas reutilizables
-  lists() { return this.http.get<ItemListSummary[]>(`${this.base}/lists`); }
-  list(id: number) { return this.http.get<ItemListDetail>(`${this.base}/lists/${id}`); }
+  lists() { return this.http.get<ItemListSummary[]>(`${this.base}/lists`).pipe(map(l => this.outbox.overSummaries(l))); }
+  list(id: number) { return this.http.get<ItemListDetail>(`${this.base}/lists/${id}`).pipe(map(l => this.outbox.overList(l))); }
   createList(data: { name: string; emoji?: string; color?: string; items?: string[] }) { return this.http.post<ItemListDetail>(`${this.base}/lists`, data); }
   updateList(id: number, data: { name?: string; emoji?: string; color?: string }) { return this.http.put<ItemListDetail>(`${this.base}/lists/${id}`, data); }
   deleteList(id: number) { return this.http.delete<void>(`${this.base}/lists/${id}`); }
-  addListItems(id: number, text: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/items`, { text }); }
-  updateListItem(itemId: number, data: { text?: string; checked?: boolean }) { return this.http.patch<ItemListDetail>(`${this.base}/lists/items/${itemId}`, data); }
-  forgetListItem(itemId: number) { return this.http.delete<ItemListDetail>(`${this.base}/lists/items/${itemId}`); }
+  addListItems(l: ItemListDetail, text: string): Observable<ItemListDetail> {
+    const keep = () => { this.outbox.addItems(l.id, text); return of(this.outbox.overList(l)); };
+    if (!navigator.onLine) return keep();
+    return this.sendListItems(l.id, text).pipe(map(d => this.outbox.overList(d)), catchError(e => (isOffline(e) ? keep() : throwError(() => e))));
+  }
+  checkListItem(l: ItemListDetail, itemId: number, checked: boolean): Observable<ItemListDetail> {
+    if (itemId < 0) { this.outbox.setItem(itemId, checked); return of(this.outbox.overList(l)); }
+    return this.mark({ kind: 'item', id: itemId, list: l.id, checked }, this.http.patch<ItemListDetail>(`${this.base}/lists/items/${itemId}`, { checked }), () => l)
+      .pipe(map(d => this.outbox.overList(d)));
+  }
+  forgetListItem(l: ItemListDetail, itemId: number): Observable<ItemListDetail> {
+    if (itemId < 0) { this.outbox.removeItems([itemId]); return of(this.outbox.overList(l)); }
+    return this.http.delete<ItemListDetail>(`${this.base}/lists/items/${itemId}`).pipe(map(d => this.outbox.overList(d)));
+  }
   uncheckAll(id: number) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/uncheck-all`, null); }
   clearChecked(id: number) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/clear-checked`, null); }
   addListMember(id: number, identifier: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/members`, { identifier }); }
   removeListMember(id: number, userId: number) { return this.http.delete<void>(`${this.base}/lists/${id}/members/${userId}`); }
 
   // Plan del día (ritual de inicio y cierre)
-  dayPlan(day?: string) { return this.http.get<DayPlanState>(`${this.base}/day-plan`, { params: params({ day }) }); }
+  dayPlan(day?: string) { return this.http.get<DayPlanState>(`${this.base}/day-plan`, { params: params({ day }) }).pipe(map(p => this.outbox.overPlan(p))); }
   saveDayPlan(day: string, data: { priorities: number[]; intention?: string | null }) {
     return this.http.put<DayPlanState>(`${this.base}/day-plan/${day}`, data);
   }

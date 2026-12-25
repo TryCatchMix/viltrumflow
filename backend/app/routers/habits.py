@@ -10,6 +10,7 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import Habit, HabitCheck, HabitFreeze, User
 from ..services import game
+from ..services.clock import marked_at
 from ..services.reminders import user_tz
 
 router = APIRouter()
@@ -173,7 +174,9 @@ def _item(h: Habit, checks: Dict[date, HabitCheck], day: date, frozen: Set[date]
     done = done_days(h, checks)
     c = checks.get(day)
     item.count = c.count if c else 0
-    item.checked, item.checked_at = day in done, c.checked_at if c else None
+    item.checked = day in done
+    if c:  # se asigna tras validar: sin zona (SQLite) el navegador la leería como hora local
+        item.checked_at = c.checked_at if c.checked_at.tzinfo else c.checked_at.replace(tzinfo=timezone.utc)
     item.streak = streak_at(h, done, day, frozen)
     item.week_done = week_count(done, day)
     if item.checked:
@@ -327,7 +330,7 @@ def delete_habit(habit_id: int, user: User = Depends(get_current_user), db: Sess
     db.commit()
 
 
-def _set_count(db: Session, user: User, h: Habit, day: date, count: int) -> schemas.HabitCheckResult:
+def _set_count(db: Session, user: User, h: Habit, day: date, count: int, at: Optional[datetime] = None) -> schemas.HabitCheckResult:
     """Fija el progreso del día. Al alcanzar el objetivo da experiencia; si se baja de él, la retira."""
     today = local_today(user)
     if day > today or day < today - timedelta(days=EDIT_WINDOW) or not scheduled(h, day):
@@ -342,9 +345,9 @@ def _set_count(db: Session, user: User, h: Habit, day: date, count: int) -> sche
     elif existing:
         if existing.count != count:
             existing.count = count
-            existing.checked_at = datetime.now(timezone.utc)
+            existing.checked_at = marked_at(at)
     else:
-        db.add(HabitCheck(habit_id=h.id, day=day, count=count))
+        db.add(HabitCheck(habit_id=h.id, day=day, count=count, checked_at=marked_at(at)))
     db.commit()
     ref, gained = f"{h.id}:{day.isoformat()}", 0
     now_done = count >= target
@@ -367,10 +370,10 @@ def _set_count(db: Session, user: User, h: Habit, day: date, count: int) -> sche
 def check_habit(habit_id: int, data: schemas.HabitCheckIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Marca o desmarca la rutina en un día: hoy o, si se olvidó, alguno de los 7 anteriores."""
     h = _get(db, user, habit_id)
-    return _set_count(db, user, h, data.day, (h.target_count or 1) if data.checked else 0)
+    return _set_count(db, user, h, data.day, (h.target_count or 1) if data.checked else 0, data.at)
 
 
 @router.put("/{habit_id}/count", response_model=schemas.HabitCheckResult)
 def count_habit(habit_id: int, data: schemas.HabitCountIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Progreso de una rutina con cantidad (p. ej. 5 de 8 vasos)."""
-    return _set_count(db, user, _get(db, user, habit_id), data.day, data.count)
+    return _set_count(db, user, _get(db, user, habit_id), data.day, data.count, data.at)

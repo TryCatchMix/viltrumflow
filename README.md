@@ -47,7 +47,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Panel** | Actividad diaria, carga pendiente, reparto por estado / prioridad y avance por proyecto |
 | **Proyectos compartidos** | Invita a otros usuarios como editores o con solo lectura, asigna tareas a un responsable y recibe aviso cuando te asignan una |
 | **Papelera** | Las notas y tareas eliminadas se pueden restaurar durante 30 días |
-| **Sin conexión** | Instalable como aplicación (PWA): se abre sin red, muestra lo ya consultado y permite seguir escribiendo notas |
+| **Sin conexión** | Instalable como aplicación (PWA): se abre sin red y permite marcar tareas, rutinas y listas, crear tareas y escribir notas |
 | **General** | Menú por secciones plegables, buscador y comandos con `Ctrl/⌘ + K` (llega a cualquier pantalla), tema claro/oscuro, diseño adaptable a móvil |
 
 ## Puesta en marcha
@@ -351,11 +351,15 @@ Disponible en la build de producción (no con `ng serve`) y servida por HTTPS o 
 
 - **Instalar**: el navegador ofrece «Instalar ViltrumFlow» en la barra de direcciones o en su menú.
 - **Leer sin red**: la aplicación se abre y muestra las tareas, notas y proyectos que ya habías consultado con conexión.
+  Las listas, las tareas y las rutinas de hoy se guardan solas al abrir la app, aunque no las hayas visitado.
+- **Marcar sin red**: completar tareas y subtareas, moverlas de columna, marcar rutinas y marcar o añadir en las listas.
+  Se envía al volver la red el último estado de cada cosa, con la hora a la que se marcó de verdad. También funciona
+  con mala cobertura: si el servidor no responde, se guarda y se reintenta cada 30 segundos.
 - **Escribir notas sin red**: los cambios se guardan en el dispositivo y se envían al reconectar. Si la nota cambió
   mientras tanto en otro sitio, no se sobrescribe: tu versión se guarda como «Título (copia sin conexión)».
 - **Crear tareas y notas sin red**: se guardan en el dispositivo marcadas como «pendiente» (se pueden corregir o
   borrar) y se envían al reconectar.
-- **Lo demás necesita conexión**: modificar tareas que ya existen, proyectos, comentarios o subir imágenes sin red
+- **Lo demás necesita conexión**: editar tareas que ya existen (título, fecha…), proyectos, comentarios o subir imágenes sin red
   muestra un aviso y no se guarda.
 - Al cerrar sesión se borran del dispositivo los datos guardados para uso sin conexión.
 

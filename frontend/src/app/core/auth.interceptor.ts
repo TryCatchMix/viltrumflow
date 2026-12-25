@@ -26,7 +26,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       // Access token caducado: se renueva una vez y se repite la petición
       return auth.refresh().pipe(
         catchError(e => {
-          auth.logout();
+          // Solo si el servidor rechaza la sesión. Con mala cobertura la renovación también falla, y cerrar
+          // sesión borraría lo que espera en el dispositivo a tener red.
+          if (e instanceof HttpErrorResponse && [401, 403].includes(e.status)) auth.logout();
           return throwError(() => e);
         }),
         switchMap(t => next(withToken(req, t.access_token))),

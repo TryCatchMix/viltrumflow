@@ -64,3 +64,13 @@ export async function typeAtEnd(page: Page, text: string) {
   await page.keyboard.press('Control+End');
   await page.keyboard.type(text);
 }
+
+/** El service worker se registra cuando la app está estable; hay que esperar a que controle la página. */
+export async function waitForServiceWorker(page: Page) {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(async () => {
+    if (await page.evaluate(() => !!navigator.serviceWorker.controller)) return true;
+    await page.reload();
+    return false;
+  }, { timeout: 45_000, intervals: [2000] }).toBe(true);
+}

@@ -234,6 +234,7 @@ class TaskUpdate(BaseModel):
     reminder_minutes: Optional[int] = Field(None, ge=0, le=40320)
     assignee_id: Optional[int] = None
     time_spent_seconds: Optional[int] = Field(None, ge=0, le=36_000_000)  # corrección manual del tiempo
+    done_at: Optional[datetime] = None  # con status=completed: cuándo se completó de verdad (marcada sin conexión)
 
 
 class TaskMove(BaseModel):
@@ -578,11 +579,13 @@ class HabitDayItem(HabitOut):
 class HabitCheckIn(BaseModel):
     day: date
     checked: bool
+    at: Optional[datetime] = None  # cuándo se marcó de verdad (sin conexión)
 
 
 class HabitCountIn(BaseModel):
     day: date
     count: int = Field(ge=0, le=100_000)
+    at: Optional[datetime] = None
 
 
 class HabitCheckResult(BaseModel):

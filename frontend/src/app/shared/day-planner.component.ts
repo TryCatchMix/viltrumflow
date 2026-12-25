@@ -315,8 +315,9 @@ export class DayPlannerComponent implements OnChanges, AfterViewInit, OnDestroy 
     this.save(t.id, { status });
   }
   toggleHabit(h: HabitDayItem) {
-    this.api.checkHabit(h.id, this.day, !h.checked).subscribe({
-      next: r => this.habits.update(l => l.map(x => (x.id === h.id ? r.item : x))), error: err => this.toast.error(err),
+    const checked = !h.checked;
+    this.api.checkHabit(h.id, this.day, checked).subscribe({
+      next: r => this.habits.update(l => l.map(x => (x.id === h.id ? r.item ?? { ...x, checked, count: checked ? x.target_count : 0 } : x))), error: err => this.toast.error(err),
     });
   }
 }

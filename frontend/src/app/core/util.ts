@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { TimeoutError } from 'rxjs';
 import { Task } from './models';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -76,7 +77,7 @@ export function spentSeconds(t: { time_spent_seconds: number; timer_started_at?:
 
 /** ¿Falló por falta de red (y no por una respuesta del servidor)? */
 export function isOffline(err: unknown): boolean {
-  return err instanceof HttpErrorResponse && (err.status === 0 || err.status === 504);
+  return (err instanceof HttpErrorResponse && (err.status === 0 || err.status === 504)) || err instanceof TimeoutError;
 }
 
 /** Mensaje legible a partir de un error de la API (FastAPI devuelve `detail` como texto o lista). */

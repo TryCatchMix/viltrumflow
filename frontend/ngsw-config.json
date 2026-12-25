@@ -35,7 +35,13 @@
         "/api/v1/notes**",
         "/api/v1/projects**",
         "/api/v1/stats/**",
-        "/api/v1/lists**"
+        "/api/v1/lists**",
+        "/api/v1/habits/day**",
+        "/api/v1/day-plan**",
+        "/api/v1/review/today",
+        "/api/v1/mood**",
+        "/api/v1/game/profile",
+        "/api/v1/game/wallet"
       ],
       "cacheConfig": {
         "strategy": "freshness",

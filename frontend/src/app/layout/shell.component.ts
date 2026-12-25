@@ -82,7 +82,7 @@ function readCollapsed(): string[] {
     <main>
       @if (!offline.online()) {
         <div class="offline" role="status"><app-icon name="offline" [size]="14" />
-          Sin conexión. Puedes consultar lo que ya habías abierto, escribir notas y crear tareas; se sincronizarán al volver.</div>
+          Sin conexión. Puedes marcar tareas, rutinas y listas, crear tareas y escribir notas; se enviará al volver.@if (offline.pending()) { <strong>{{ offline.pending() }} sin enviar</strong> }</div>
       } @else if (offline.pending()) {
         <div class="offline sync" role="status"><app-icon name="sync" [size]="14" /> {{ offline.pending() }} cambio(s) pendientes de sincronizar
           <button class="btn sm" (click)="offline.sync()">Sincronizar</button></div>
@@ -200,7 +200,8 @@ export class ShellComponent implements OnInit, OnDestroy {
   initial = () => (this.auth.user()?.full_name || this.auth.user()?.username || '?').charAt(0).toUpperCase();
 
   // El layout solo se destruye al cerrar sesión: el siguiente usuario no debe heredar nivel ni reloj
-  ngOnDestroy() { this.notifications.stop(); this.game.reset(); this.pomodoro.clear(); }
+  private warmTimer?: ReturnType<typeof setTimeout>;
+  ngOnDestroy() { clearTimeout(this.warmTimer); this.notifications.stop(); this.game.reset(); this.pomodoro.clear(); }
 
   ngOnInit() {
     // Un 401 aquí ya lo gestiona el interceptor (renueva o cierra sesión)
@@ -217,6 +218,7 @@ export class ShellComponent implements OnInit, OnDestroy {
     this.pomodoro.init();
     this.push.init();
     this.offline.sync();
+    this.warmTimer = setTimeout(() => this.offline.warm(), 6000);  // cuando la pantalla ya ha cargado
     if (this.sw.isEnabled) this.sw.versionUpdates.subscribe(e => { if (e.type === 'VERSION_READY') this.updateReady.set(true); });
     this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => { this.navOpen.set(false); this.url.set(this.router.url); });
   }

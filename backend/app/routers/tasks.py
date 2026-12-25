@@ -11,6 +11,7 @@ from ..deps import get_current_user
 from ..models import Comment, Note, Priority, Status, Task, User
 from ..services import access, game, mailer
 from ..services import google_calendar as gcal
+from ..services.clock import marked_at
 from ..services.recurrence import spawn_next
 
 router = APIRouter()
@@ -87,9 +88,9 @@ def _after_complete(db: Session, task: Task) -> None:
         gcal.auto_sync(db, nxt.owner, nxt)
 
 
-def _apply_status(task: Task, status: Status) -> None:
+def _apply_status(task: Task, status: Status, done_at: Optional[datetime] = None) -> None:
     if status == Status.COMPLETED and task.status != Status.COMPLETED:
-        task.completed_at = datetime.now(timezone.utc)
+        task.completed_at = marked_at(done_at)
         if task.timer_started_at:  # una tarea terminada no sigue contando tiempo
             started = task.timer_started_at if task.timer_started_at.tzinfo else task.timer_started_at.replace(tzinfo=timezone.utc)
             task.time_spent_seconds = (task.time_spent_seconds or 0) + max(0, int((task.completed_at - started).total_seconds()))
@@ -208,6 +209,7 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
     reminder_minutes o assignee_id los vacía."""
     task = _get(db, user, task_id, write=True)
     values = data.model_dump(exclude_unset=True)
+    done_at = values.pop("done_at", None)
     if "project_id" in values and values["project_id"] != task.project_id:
         if task.parent_task_id is not None:
             raise HTTPException(400, "Una subtarea no puede cambiar de proyecto")
@@ -229,7 +231,7 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
         if k == "status":
             if v != task.status:
                 changed.add(k)
-            _apply_status(task, v)
+            _apply_status(task, v, done_at)
             continue
         if k == "tags":
             v = _tags(v)

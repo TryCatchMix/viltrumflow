@@ -1,14 +1,15 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
 import { ApiService } from './api.service';
-import { Outbox } from './outbox';
+import { Outbox, itemKey } from './outbox';
 import { ToastService } from './toast.service';
-import { isOffline } from './util';
+import { isOffline, today } from './util';
 
 export interface Draft { title: string; content: string; base: string; }
 const KEY = 'vf-note-drafts';
+const RETRY_MS = 30_000;
 
 /**
  * Notas escritas sin conexión: se guardan en este dispositivo y se envían al volver la red.
@@ -33,6 +34,10 @@ export class OfflineService {
   constructor() {
     addEventListener('online', () => { this.online.set(true); this.sync(); });
     addEventListener('offline', () => this.online.set(false));
+    // Con mala cobertura el navegador no avisa de que vuelve a haber red: se reintenta cada poco y al volver a la app
+    const retry = () => { if (this.outbox.count() && document.visibilityState === 'visible') this.sync(); };
+    setInterval(retry, RETRY_MS);
+    document.addEventListener('visibilitychange', retry);
   }
 
   private read(): Record<string, Draft> {
@@ -71,7 +76,7 @@ export class OfflineService {
   private async pass(): Promise<void> {
     let done = 0, copies = 0;
     try {
-      done += await this.sendOutbox();
+      done += await this.sendOutbox() + await this.sendMarks();
       for (const [key, draft] of Object.entries(this.read())) {
         const id = Number(key);
         if (id === this.activeId) continue;
@@ -132,6 +137,56 @@ export class OfflineService {
     }
     if (sent) { this.api.tasksChanged.next(); this.api.notesChanged.next(); }
     return sent;
+  }
+
+  /** Envía lo añadido a listas y lo marcado sin conexión. */
+  private async sendMarks(): Promise<number> {
+    let sent = 0;
+    const lists = new Set(this.outbox.items().map(i => i.list));
+    for (const list of lists) {
+      const items = this.outbox.items().filter(i => i.list === list).reverse();  // en el orden en que se añadieron
+      try {
+        const saved = await firstValueFrom(this.api.sendListItems(list, items.map(i => i.text).join('\n')));
+        // Lo que ya se marcó antes de enviarse pasa a ser una marca normal sobre el elemento definitivo
+        for (const i of this.outbox.items().filter(x => x.checked && items.some(y => y.id === x.id))) {
+          const real = saved.items.find(x => itemKey(x.text) === itemKey(i.text));
+          if (real) this.outbox.mark({ kind: 'item', id: real.id, list, checked: true });
+        }
+        sent += items.length;
+      } catch (e) {
+        if (this.retryLater(e)) return sent;
+        this.toast.error(e, 'No se pudo añadir a la lista lo apuntado sin conexión');
+      }
+      this.outbox.removeItems(items.map(i => i.id));
+    }
+    for (const p of [...this.outbox.marks()].sort((a, b) => a.seq - b.seq)) {
+      try {
+        await firstValueFrom(this.api.sendMark(p.mark, p.at));
+        sent++;
+      } catch (e) {
+        if (this.retryLater(e)) break;
+        // 404: ya no existe (se eliminó en otro sitio) y no queda nada que marcar
+        if (!(e instanceof HttpErrorResponse && e.status === 404)) this.toast.error(e, 'No se pudo guardar algo marcado sin conexión');
+      }
+      this.outbox.unmark(p.key, p.seq);
+    }
+    if (sent) { this.api.tasksChanged.next(); this.api.xpChanged.next(); this.api.synced.next(); }
+    return sent;
+  }
+  /** Sin red, sesión por renovar o servidor caído: se conserva y se vuelve a intentar. El resto son rechazos definitivos. */
+  private retryLater(e: unknown): boolean {
+    return isOffline(e) || (e instanceof HttpErrorResponse && ([401, 408, 429].includes(e.status) || e.status >= 500));
+  }
+
+  /**
+   * Deja en el dispositivo lo que se suele necesitar fuera de casa —listas, tareas y rutinas de hoy— aunque
+   * no se haya abierto antes. El service worker guarda las respuestas.
+   */
+  async warm(): Promise<void> {
+    if (!navigator.onLine || !navigator.serviceWorker?.controller) return;
+    const get = <T>(o: Observable<T>) => firstValueFrom(o).catch(() => null);
+    await Promise.all([get(this.api.tasks()), get(this.api.tasks({ include_archived: true })), get(this.api.habitsOfDay(today())), get(this.api.dayPlan())]);
+    for (const l of ((await get(this.api.lists())) ?? []).slice(0, 12)) await get(this.api.list(l.id));
   }
 
   private async saveCopy(draft: Draft) {

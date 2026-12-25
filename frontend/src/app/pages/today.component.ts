@@ -420,6 +420,7 @@ export class TodayComponent implements OnInit {
 
   constructor() {
     this.api.tasksChanged.pipe(takeUntilDestroyed()).subscribe(() => { this.loadTasks(); this.loadPlan(); });
+    this.api.synced.pipe(takeUntilDestroyed()).subscribe(() => this.loadDay());
     const tab = this.route.snapshot.queryParamMap.get('tab');
     if (tab === 'stats' || tab === 'manage') this.tab.set(tab);
   }
@@ -459,7 +460,7 @@ export class TodayComponent implements OnInit {
     const checked = !h.checked;
     this.habits.update(l => l.map(x => (x.id === h.id ? { ...x, checked, count: checked ? x.target_count : 0 } : x)));  // optimista
     this.api.checkHabit(h.id, this.day(), checked).subscribe({
-      next: r => this.habits.update(l => l.map(x => (x.id === h.id ? r.item : x))),
+      next: r => this.habits.update(l => l.map(x => (x.id === h.id && r.item ? r.item : x))),
       error: e => { this.toast.error(e); this.loadDay(); },
     });
   }
@@ -479,7 +480,7 @@ export class TodayComponent implements OnInit {
     const count = Math.max(0, h.count + delta);
     this.habits.update(l => l.map(x => (x.id === h.id ? { ...x, count, checked: count >= x.target_count } : x)));
     this.api.habitCount(h.id, this.day(), count).subscribe({
-      next: r => this.habits.update(l => l.map(x => (x.id === h.id ? r.item : x))),
+      next: r => this.habits.update(l => l.map(x => (x.id === h.id && r.item ? r.item : x))),
       error: e => { this.toast.error(e); this.loadDay(); },
     });
   }

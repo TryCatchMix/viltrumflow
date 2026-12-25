@@ -287,7 +287,7 @@ export class TasksComponent implements OnInit {
     const status: Status = t.status === 'completed' ? 'todo' : 'completed';
     this.tasks.update(l => l.map(x => (x.id === t.id ? { ...x, status } : x)));  // optimista
     this.api.updateTask(t.id, { status }).subscribe({
-      next: () => { if (status === 'completed' && t.recurrence !== 'none') this.toast.success('Hecha. Se ha creado la siguiente repetición'); },
+      next: () => { if (status === 'completed' && t.recurrence !== 'none') this.toast.success(navigator.onLine ? 'Hecha. Se ha creado la siguiente repetición' : 'Hecha. La siguiente repetición se creará al volver la red'); },
       error: e => { this.toast.error(e); this.load(); },
     });
   }
