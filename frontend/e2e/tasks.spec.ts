@@ -25,7 +25,7 @@ test('tareas: alta rápida, edición, subtareas y comentarios', async ({ browser
   await expect(row.locator('.chip', { hasText: '0/1' })).toBeVisible();
 
   // completar la saca de «Abiertas»
-  await row.locator('.check').check();
+  await row.locator('.check').click();
   await expect(row).toHaveCount(0);
   const [task] = await api('GET', '/tasks');
   expect(task.status).toBe('completed');
@@ -42,7 +42,7 @@ test('tarea recurrente con recordatorio: al completarla se crea la siguiente', a
   await drawer.locator('select[name=reminder]').selectOption({ label: 'El día anterior a las 9:00' });
   await drawer.getByRole('button', { name: 'Crear tarea' }).click();
 
-  await taskRow(page, 'Revisión semanal').locator('.check').check();
+  await taskRow(page, 'Revisión semanal').locator('.check').click();
   await expect(toast(page)).toContainText('siguiente repetición');
   await expect.poll(async () =>
     (await api('GET', '/tasks')).map((t: any) => `${t.status} ${t.due_date.slice(0, 10)} ${t.reminder_minutes}`).sort(),

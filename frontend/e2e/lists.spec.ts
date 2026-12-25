@@ -14,8 +14,8 @@ test('lista de la compra: añadir varios, marcar, quitar lo comprado y «lo de s
   await expect(pending).toHaveText(['huevos', 'pan', 'leche']);
   await expect(page.locator('.title p')).toContainText('3 por hacer');
 
-  await pending.filter({ hasText: 'pan' }).getByRole('checkbox').check();
-  await pending.filter({ hasText: 'leche' }).getByRole('checkbox').check();
+  await pending.filter({ hasText: 'pan' }).getByRole('checkbox').click();
+  await pending.filter({ hasText: 'leche' }).getByRole('checkbox').click();
   await expect(page.locator('ul.items.done li')).toHaveCount(2);
   await page.getByRole('button', { name: 'Quitar lo marcado' }).click();
   await expect(page.locator('ul.items.done li')).toHaveCount(0);
@@ -43,7 +43,7 @@ test('maleta: plantilla con elementos, desmarcar todo y compartir con otra perso
   await page.locator('.preset', { hasText: 'Maleta' }).click();
   const pending = page.locator('ul.items:not(.done) li label');
   await expect(pending).toHaveCount(7);
-  for (const item of ['Cargador del móvil', 'DNI o pasaporte']) await pending.filter({ hasText: item }).getByRole('checkbox').check();
+  for (const item of ['Cargador del móvil', 'DNI o pasaporte']) await pending.filter({ hasText: item }).getByRole('checkbox').click();
   await expect(page.locator('ul.items.done li')).toHaveCount(2);
   await page.getByRole('button', { name: 'Desmarcar todo' }).click();
   await expect(pending).toHaveCount(7);

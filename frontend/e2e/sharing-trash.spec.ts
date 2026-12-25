@@ -60,7 +60,7 @@ test('compartir un proyecto: permisos de lectura y edición, asignación y aviso
   await saved;
   await expect(toast(ana.page)).toHaveCount(0);
   await bea.page.reload();
-  await taskRow(bea.page, 'Preparar la demo').locator('.check').check();
+  await taskRow(bea.page, 'Preparar la demo').locator('.check').click();
   await expect.poll(async () => (await ana.api('GET', '/tasks?include_archived=true'))
     .find((t: any) => t.title === 'Preparar la demo').status).toBe('completed');
 

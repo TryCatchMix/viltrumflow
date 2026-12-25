@@ -28,7 +28,7 @@ test('sin conexión: la app abre, las notas se guardan en el dispositivo y se si
   await expect(taskRow(page, 'Tarea ya consultada')).toBeVisible();
 
   // Modificar una tarea existente necesita red, y se avisa
-  await taskRow(page, 'Tarea ya consultada').locator('.check').check();
+  await taskRow(page, 'Tarea ya consultada').locator('.check').click();
   await expect(toast(page)).toContainText('Sin conexión: este cambio no se ha guardado');
 
   // Las notas sí: el texto se queda en el dispositivo
@@ -61,8 +61,8 @@ test('sin conexión: si la nota cambió en otro dispositivo, lo local se guarda 
   // Mientras este dispositivo sigue sin red, la nota cambia en el servidor
   const token = await page.evaluate(() => localStorage.getItem('vf-access'));
   const headers = { Authorization: `Bearer ${token}` };
-  const note = await (await request.get('http://localhost:8010/api/v1/notes/by-title/Bienvenido', { headers })).json();
-  await request.put(`http://localhost:8010/api/v1/notes/${note.id}`, { headers, data: { content: 'Cambiada en otro dispositivo' } });
+  const note = await (await request.get('/api/v1/notes/by-title/Bienvenido', { headers })).json();
+  await request.put(`/api/v1/notes/${note.id}`, { headers, data: { content: 'Cambiada en otro dispositivo' } });
 
   await context.setOffline(false);
   await expect(toast(page).filter({ hasText: 'se ha guardado como copia' })).toBeVisible();
@@ -132,8 +132,8 @@ test('sin conexión: volver a tener red con la nota abierta tampoco pisa un camb
 
   const token = await page.evaluate(() => localStorage.getItem('vf-access'));
   const headers = { Authorization: `Bearer ${token}` };
-  const note = await (await request.get('http://localhost:8010/api/v1/notes/by-title/Bienvenido', { headers })).json();
-  await request.put(`http://localhost:8010/api/v1/notes/${note.id}`, { headers, data: { content: 'Versión del otro dispositivo' } });
+  const note = await (await request.get('/api/v1/notes/by-title/Bienvenido', { headers })).json();
+  await request.put(`/api/v1/notes/${note.id}`, { headers, data: { content: 'Versión del otro dispositivo' } });
 
   await context.setOffline(false);  // la nota sigue abierta en el editor
   await expect(toast(page).filter({ hasText: 'se ha guardado como copia' })).toBeVisible();

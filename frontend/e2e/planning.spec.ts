@@ -53,13 +53,13 @@ test('rutinas flexibles: cantidad diaria y veces por semana', async ({ browser }
   for (let i = 0; i < 3; i++) await water.getByLabel('Uno más').click();
   await expect(water.locator('.n')).toHaveText('3/8 vasos');
   await expect(water.locator('.check')).not.toBeChecked();
-  await water.locator('.check').check();  // marcarla la da por completa
+  await water.locator('.check').click();  // marcarla la da por completa
   await expect(water.locator('.n')).toHaveText('8/8 vasos');
   await expect(toast(page).filter({ hasText: 'XP' })).toBeVisible();
 
   const run = page.locator('.item', { hasText: 'Correr' });
   await expect(run).toContainText('0/3 esta semana');
-  await run.locator('.check').check();
+  await run.locator('.check').click();
   await expect(run).toContainText('1/3 esta semana');
 });
 
@@ -158,7 +158,7 @@ test('revisión semanal: reprogramar pendientes, fijar objetivos y verlos en Hoy
   await api('PUT', '/review', { week_start: prev.toLocaleDateString('sv'), goals: [{ text: 'Leer un libro', done: false }], reflection: '' });
   await page.goto('/today');
   const goal = page.locator('.item', { hasText: 'Leer un libro' });
-  await goal.locator('.check').check();
+  await goal.locator('.check').click();
   await expect.poll(async () => (await api('GET', '/review/today')).goals[0].done).toBe(true);
 });
 
