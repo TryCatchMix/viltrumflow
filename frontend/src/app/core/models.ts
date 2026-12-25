@@ -24,7 +24,8 @@ export const PRIORITIES: Priority[] = ['urgent', 'high', 'medium', 'low'];
 export interface User {
   id: number; email: string; username: string; full_name?: string | null; avatar_url?: string | null;
   bio?: string | null; theme: 'light' | 'dark' | 'auto'; language: string; timezone: string;
-  email_reminders: boolean; daily_digest: boolean; digest_hour: number; mood_reminder: boolean; mood_reminder_hour: number; morning_summary: boolean; morning_summary_hour: number; created_at: string; last_login?: string | null;
+  email_reminders: boolean; daily_digest: boolean; digest_hour: number; mood_reminder: boolean; mood_reminder_hour: number; morning_summary: boolean; morning_summary_hour: number;
+  currency: string; monthly_budget_cents?: number | null; created_at: string; last_login?: string | null;
   has_password: boolean; google_linked: boolean;
 }
 export interface Token { access_token: string; refresh_token: string; token_type: string; }
@@ -82,10 +83,37 @@ export interface Overview {
   spent_hours_week: number;
 }
 
-export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null;
+export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning' | 'expense'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null;
   /** La misma notificación que llegaría con la app cerrada: título, texto, botones y datos para el service worker. */
   push?: (NotificationOptions & { title: string }) | null;
 }
+// ---------- Gastos ----------
+export interface ExpenseCategory { id: number; name: string; emoji: string; }
+export interface Expense {
+  id: number; day: string; amount_cents: number; note: string; category_id: number | null; is_fixed: boolean; recurring_id: number | null;
+  /** Apuntado sin conexión y aún sin enviar */
+  pending?: boolean;
+}
+export interface ExpenseInput { amount_cents: number; note: string; category_id: number | null; day: string; }
+export interface UpcomingCharge { recurring_id: number; name: string; day: string; amount_cents: number; category_id: number | null; }
+export interface ExpenseMonth {
+  month: string; today: string; is_current: boolean; first_month: string;
+  total_cents: number; fixed_cents: number; daily_cents: number; previous_cents: number; previous_until: string;
+  upcoming_cents: number; upcoming: UpcomingCharge[];
+  by_category: { category_id: number | null; total_cents: number }[];
+  history: { month: string; fixed_cents: number; daily_cents: number }[];
+  categories: ExpenseCategory[]; known: { note: string; category_id: number | null }[]; expenses: Expense[];
+}
+export type ExpensePeriod = 'weekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly';
+export const PERIOD_LABEL: Record<ExpensePeriod, string> = {
+  weekly: 'Cada semana', monthly: 'Cada mes', bimonthly: 'Cada 2 meses', quarterly: 'Cada 3 meses', semiannual: 'Cada 6 meses', yearly: 'Cada año',
+};
+export interface RecurringExpense {
+  id: number; name: string; amount_cents: number; category_id: number | null; period: ExpensePeriod; next_on: string; ends_on: string | null;
+  is_paused: boolean; remind_days: number | null; finished: boolean; monthly_cents: number;
+}
+export type RecurringInput = Partial<Omit<RecurringExpense, 'id' | 'finished' | 'monthly_cents'>>;
+
 export interface ImportResult { created: number; updated: number; skipped: number; errors: string[]; }
 
 export interface CalendarStatus { configured: boolean; connected: boolean; email?: string | null; auto_sync: boolean; calendar_id: string; }

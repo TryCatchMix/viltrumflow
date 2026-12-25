@@ -3,10 +3,11 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, Subject, defer, of, throwError } from 'rxjs';
 import { catchError, map, tap, timeout } from 'rxjs/operators';
 import { Mark, Outbox, asNote, asTask, markKey } from './outbox';
+import { uid } from './money';
 import { isOffline } from './util';
 import { environment } from '../../environments/environment';
 import {
-  CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
+  Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
   CalendarEvent, CalendarInfo, CalendarStatus, ChecklistItem, Mention, NoteVersion, Comment, Graph, ImportResult, Member, Note, NoteSummary, Overview, Project,
   Reminder, Role, SearchResult, TrashItem, Status, TagCount, Task, TaskInput,
 } from './models';
@@ -35,6 +36,7 @@ export class ApiService {
   /** La experiencia puede haber cambiado (rutina marcada); las tareas avisan por `tasksChanged`. */
   readonly xpChanged = new Subject<void>();
   readonly moodChanged = new Subject<void>();
+  readonly expensesChanged = new Subject<void>();
   /** Se han enviado cosas marcadas sin conexión: las vistas abiertas deben volver a leer del servidor. */
   readonly synced = new Subject<void>();
 
@@ -280,6 +282,35 @@ export class ApiService {
   }
   deleteMood(day: string) { return this.http.delete<void>(`${this.base}/mood/${day}`).pipe(tap(() => this.moodChanged.next())); }
   moodInsights(days = 30) { return this.http.get<MoodInsights>(`${this.base}/mood/insights`, { params: params({ days }) }); }
+
+  // Gastos
+  private e = <T>(o: Observable<T>) => o.pipe(tap(() => this.expensesChanged.next()));
+  expenses(month?: string) { return this.http.get<ExpenseMonth>(`${this.base}/expenses`, { params: params({ month }) }).pipe(map(m => this.outbox.overMonth(m))); }
+  /** Solo lo apuntado en este dispositivo, sobre un mes vacío. */
+  localExpenses(m: ExpenseMonth) { return this.outbox.overMonth(m); }
+  /** Sin red, o sin respuesta, queda en el dispositivo y se envía después. */
+  createExpense(input: ExpenseInput): Observable<Expense> {
+    const data = { ...input, uid: uid() };
+    const keep = () => of(this.outbox.addExpense(data));
+    if (!navigator.onLine) return this.e(keep());
+    return this.e(this.sendExpense(data).pipe(catchError(err => (isOffline(err) ? keep() : throwError(() => err)))));
+  }
+  sendExpense(data: ExpenseInput & { uid: string }) { return this.http.post<Expense>(`${this.base}/expenses`, data).pipe(timeout(MARK_TIMEOUT_MS)); }
+  updateExpense(id: number, data: Partial<ExpenseInput>): Observable<Expense> {
+    if (id < 0) return this.e(of(this.outbox.updateExpense(id, data)!));
+    return this.e(this.http.put<Expense>(`${this.base}/expenses/${id}`, data));
+  }
+  deleteExpense(id: number) {
+    if (id < 0) { this.outbox.removeExpense(id); return this.e(of(undefined as void)); }
+    return this.e(this.http.delete<void>(`${this.base}/expenses/${id}`));
+  }
+  recurringExpenses() { return this.http.get<{ items: RecurringExpense[]; monthly_cents: number; yearly_cents: number }>(`${this.base}/expenses/recurring`); }
+  createRecurring(data: RecurringInput) { return this.e(this.http.post<RecurringExpense>(`${this.base}/expenses/recurring`, data)); }
+  updateRecurring(id: number, data: RecurringInput) { return this.e(this.http.put<RecurringExpense>(`${this.base}/expenses/recurring/${id}`, data)); }
+  deleteRecurring(id: number) { return this.e(this.http.delete<void>(`${this.base}/expenses/recurring/${id}`)); }
+  createExpenseCategory(data: { name: string; emoji: string }) { return this.e(this.http.post<ExpenseCategory>(`${this.base}/expenses/categories`, data)); }
+  updateExpenseCategory(id: number, data: { name: string; emoji: string }) { return this.e(this.http.put<ExpenseCategory>(`${this.base}/expenses/categories/${id}`, data)); }
+  deleteExpenseCategory(id: number) { return this.e(this.http.delete<void>(`${this.base}/expenses/categories/${id}`)); }
 
   // Objetivos a largo plazo
   goals(status: GoalStatus | 'all' = 'active') { return this.http.get<Goal[]>(`${this.base}/goals`, { params: params({ status }) }); }

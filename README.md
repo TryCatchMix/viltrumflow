@@ -30,6 +30,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Plan del día** | Ritual de inicio (3 prioridades, intención, horario) y de cierre (lo hecho, lo pendiente a mañana, ánimo y reflexión) |
 | **Resumen de la mañana** | Aviso a la hora elegida con las tareas de hoy, las atrasadas y las rutinas, que lleva a planificar el día |
 | **Listas reutilizables** | Compra, maleta, «antes de salir»…: marcar, quitar lo comprado o desmarcar todo, «lo de siempre» y listas compartidas |
+| **Gastos** | Apuntar un gasto en segundos (también sin conexión), suscripciones y recibos que se anotan solos, aviso antes del cobro, categorías y presupuesto mensual |
 | **Captura por voz** | Micrófono en Tareas, Hoy, Plan del día y Listas: «llamar al dentista mañana a las diez y media prioridad alta» |
 | **Plantillas de proyecto** | Proyectos con sus tareas y subtareas ya hechas («Mudanza», «Preparar un examen», «Viaje»…) y fechas relativas al día de inicio; guarda los tuyos como plantilla |
 | **Objetivos a largo plazo** | Metas con fecha límite que agrupan proyectos, tareas, rutinas e hitos; avance, ritmo esperado y experiencia al cumplirlas |
@@ -47,7 +48,7 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Panel** | Actividad diaria, carga pendiente, reparto por estado / prioridad y avance por proyecto |
 | **Proyectos compartidos** | Invita a otros usuarios como editores o con solo lectura, asigna tareas a un responsable y recibe aviso cuando te asignan una |
 | **Papelera** | Las notas y tareas eliminadas se pueden restaurar durante 30 días |
-| **Sin conexión** | Instalable como aplicación (PWA): se abre sin red y permite marcar tareas, rutinas y listas, crear tareas y escribir notas |
+| **Sin conexión** | Instalable como aplicación (PWA): se abre sin red y permite marcar tareas, rutinas y listas, crear tareas, apuntar gastos y escribir notas |
 | **General** | Menú por secciones plegables, buscador y comandos con `Ctrl/⌘ + K` (llega a cualquier pantalla), tema claro/oscuro, diseño adaptable a móvil |
 
 ## Puesta en marcha
@@ -262,6 +263,22 @@ salir de casa**, o de una vacía.
 - **Compartir**: invita por nombre de usuario o email; quien entra puede ver, añadir y marcar (la lista se refresca sola
   cada 20 segundos). Se puede consultar sin conexión.
 
+## Gastos
+
+En **Personal → Gastos**. Solo los ve su dueño: no hay gastos compartidos ni conexión con bancos.
+
+- **Apuntar**: importe, concepto e Intro. El concepto recuerda su categoría de la última vez. También desde el buscador rápido
+  (`Ctrl/⌘ + K` y «12,50 café») y con el acceso directo «Apuntar gasto» del icono de la app instalada. Sin conexión queda en
+  el dispositivo y se envía una sola vez al volver la red.
+- **Gastos fijos**: suscripciones y recibos semanales, mensuales, cada 2, 3 o 6 meses, o anuales. Cada cobro se apunta solo al
+  llegar su día; si el recibo varía, se corrige ese cobro sin tocar los demás. Un cobro del día 31 pasa al último día en los
+  meses cortos. Se pueden pausar o ponerles fecha final, y al eliminarlos se conserva lo ya cobrado.
+- **Aviso** entre 1 y 30 días antes de cada cobro, a partir de las 9:00; si coinciden varios, llegan en un solo aviso.
+- **El mes**: total comparado con el mes anterior *a estas alturas*, reparto por categorías, cobros que faltan y gráfico de 12 meses.
+- **Presupuesto** opcional: descuenta los cobros que faltan y dice cuánto queda al día hasta fin de mes.
+
+La moneda (euro por defecto) y las categorías se cambian en *Ajustar*. Cambiar la moneda no convierte lo ya apuntado.
+
 ## Captura por voz
 
 El botón de micrófono (en navegadores con reconocimiento de voz: Chrome, Edge, Android; Safari desde iOS 14.5) aparece
@@ -361,7 +378,7 @@ Disponible en la build de producción (no con `ng serve`) y servida por HTTPS o 
   con mala cobertura: si el servidor no responde, se guarda y se reintenta cada 30 segundos.
 - **Escribir notas sin red**: los cambios se guardan en el dispositivo y se envían al reconectar. Si la nota cambió
   mientras tanto en otro sitio, no se sobrescribe: tu versión se guarda como «Título (copia sin conexión)».
-- **Crear tareas y notas sin red**: se guardan en el dispositivo marcadas como «pendiente» (se pueden corregir o
+- **Crear tareas, notas y gastos sin red**: se guardan en el dispositivo marcadas como «pendiente» (se pueden corregir o
   borrar) y se envían al reconectar.
 - **Lo demás necesita conexión**: editar tareas que ya existen (título, fecha…), proyectos, comentarios o subir imágenes sin red
   muestra un aviso y no se guarda.
@@ -459,12 +476,13 @@ Todas las rutas cuelgan de `/api/v1` y, salvo registro e inicio de sesión, requ
 | Tareas | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` · `PATCH /tasks/{id}/move` · `/tasks/{id}/comments` |
 | Proyectos | `GET/POST /projects` · `GET/PUT/DELETE /projects/{id}` · `GET/POST /projects/{id}/members` · `PUT/DELETE /projects/{id}/members/{user_id}` |
 | Rutinas | `GET/POST /habits` · `PUT/DELETE /habits/{id}` · `GET /habits/day` · `PUT /habits/{id}/check` · `GET /habits/stats` |
-| Avisos push y revisión | `GET /push/key` · `POST /push/subscribe` · `POST /push/unsubscribe` · `POST /push/test` · `GET/PUT /review` · `POST /review/complete` · `GET /review/today` · `PUT /review/goal` |
+| Avisos push y revisión | `GET /push/key` · `POST /push/subscribe` · `POST /push/unsubscribe` · `POST /push/test` · `POST /push/action` · `GET/PUT /review` · `POST /review/complete` · `GET /review/today` · `PUT /review/goal` |
 | Pomodoro y progreso | `GET/PUT /pomodoro/settings` · `POST /pomodoro/sessions` · `GET /pomodoro/stats` · `GET /game/profile` · `GET /game/history` |
 | Plan del día | `GET /day-plan` · `PUT /day-plan/{día}` · `POST /day-plan/{día}/close` · `GET /reminders/morning` |
 | Listas | `GET/POST /lists` · `GET/PUT/DELETE /lists/{id}` · `POST /lists/{id}/items` · `PATCH/DELETE /lists/items/{id}` · `POST /lists/{id}/uncheck-all` · `POST /lists/{id}/clear-checked` · `POST /lists/{id}/members` · `DELETE /lists/{id}/members/{usuario}` |
 | Plantillas de proyecto | `GET/POST /project-templates` · `PUT/DELETE /project-templates/{id}` · `POST /project-templates/from-project/{id}` · `POST /project-templates/apply` |
 | Diario | `GET /mood` · `PUT/DELETE /mood/{día}` · `GET /mood/insights` |
+| Gastos | `GET /expenses?month=AAAA-MM` · `POST /expenses` · `PUT/DELETE /expenses/{id}` · `GET/POST /expenses/recurring` · `PUT/DELETE /expenses/recurring/{id}` · `POST /expenses/categories` · `PUT/DELETE /expenses/categories/{id}` |
 | Objetivos | `GET/POST /goals` · `GET/PUT/DELETE /goals/{id}` · `POST /goals/{id}/complete` · `POST /goals/{id}/reopen` · `POST /goals/{id}/milestones` · `PUT/DELETE /goals/milestones/{id}` · `POST /goals/{id}/links` · `DELETE /goals/{id}/links/{kind}/{ref_id}` · `GET /goals/for/{kind}/{ref_id}` |
 | Misiones y recompensas | `GET /game/wallet` · `POST /game/freezes/buy` · `GET /game/missions` · `POST /game/missions/{key}/claim` · `GET/POST /game/rewards` · `PUT/DELETE /game/rewards/{id}` · `POST /game/rewards/{id}/redeem` · `GET /game/coins/history` · `DELETE /game/coins/{id}` |
 | Papelera | `GET/DELETE /trash` · `POST /trash/{note\|task}/{id}/restore` · `DELETE /trash/{note\|task}/{id}` |

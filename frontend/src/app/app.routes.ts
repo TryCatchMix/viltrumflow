@@ -31,6 +31,7 @@ export const routes: Routes = [
       { path: 'journal', loadComponent: () => import('./pages/journal.component').then(m => m.JournalComponent) },
       { path: 'goals', loadComponent: () => import('./pages/goals.component').then(m => m.GoalsComponent) },
       { path: 'goals/:id', loadComponent: () => import('./pages/goals.component').then(m => m.GoalsComponent) },
+      { path: 'expenses', loadComponent: () => import('./pages/expenses.component').then(m => m.ExpensesComponent) },
       { path: 'share', loadComponent: () => import('./pages/share.component').then(m => m.ShareComponent) },
       { path: 'missions', loadComponent: () => import('./pages/missions.component').then(m => m.MissionsComponent) },
       { path: 'review', loadComponent: () => import('./pages/review.component').then(m => m.ReviewComponent) },

@@ -82,6 +82,9 @@ class User(TimestampMixin, Base):
     last_morning_summary_on: Mapped[Optional[date]] = mapped_column(Date)
     streak_freezes: Mapped[int] = mapped_column(Integer, default=0)
     freezes_checked_on: Mapped[Optional[date]] = mapped_column(Date)
+    # Gastos: moneda en la que se muestran y tope mensual opcional
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    monthly_budget_cents: Mapped[Optional[int]] = mapped_column(Integer)
 
     projects: Mapped[List["Project"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
     tasks: Mapped[List["Task"]] = relationship(
@@ -512,6 +515,52 @@ class MoodEntry(TimestampMixin, Base):
     energy: Mapped[int] = mapped_column(Integer)
     factors: Mapped[str] = mapped_column(String(300), default="")  # claves separadas por comas
     note: Mapped[Optional[str]] = mapped_column(Text)
+
+
+class ExpenseCategory(Base):
+    __tablename__ = "expense_categories"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_expense_category"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(40))
+    emoji: Mapped[str] = mapped_column(String(16), default="")
+
+
+class RecurringExpense(TimestampMixin, Base):
+    """Gasto fijo: suscripción o recibo. Cada cobro se anota solo como un gasto cuando llega su día."""
+
+    __tablename__ = "recurring_expenses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("expense_categories.id", ondelete="SET NULL"))
+    period: Mapped[str] = mapped_column(String(12), default="monthly")
+    anchor_on: Mapped[date] = mapped_column(Date)  # cobro de referencia: conserva el día 31 en los meses cortos
+    next_on: Mapped[date] = mapped_column(Date)  # primer cobro aún sin anotar
+    ends_on: Mapped[Optional[date]] = mapped_column(Date)
+    is_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    remind_days: Mapped[Optional[int]] = mapped_column(Integer)  # días de antelación del aviso; None = sin aviso
+    reminded_for: Mapped[Optional[date]] = mapped_column(Date)  # cobro del que ya se avisó
+
+
+class Expense(TimestampMixin, Base):
+    __tablename__ = "expenses"
+    __table_args__ = (UniqueConstraint("user_id", "uid", name="uq_expense_uid"), Index("ix_expenses_user_day", "user_id", "day"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("expense_categories.id", ondelete="SET NULL"))
+    note: Mapped[str] = mapped_column(String(200), default="")
+    # Sigue siendo un gasto fijo aunque después se borre la suscripción de la que salió
+    is_fixed: Mapped[bool] = mapped_column(Boolean, default=False)
+    recurring_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurring_expenses.id", ondelete="SET NULL"))
+    # Identificador puesto por el dispositivo: reenviar un gasto apuntado sin red no lo duplica
+    uid: Mapped[Optional[str]] = mapped_column(String(40))
 
 
 class XpEvent(Base):

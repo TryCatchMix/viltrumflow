@@ -147,7 +147,24 @@ export class OfflineService {
         this.toast.error(e, `No se pudo guardar la tarea «${t.data.title}»`);
       }
     }
+    let paid = 0;
+    for (const x of [...this.outbox.expenses()].reverse()) {
+      try {
+        await firstValueFrom(this.api.sendExpense(x.data)).catch(e => {
+          // 400: la categoría se borró mientras tanto; el gasto no se pierde por eso
+          if (e instanceof HttpErrorResponse && e.status === 400 && x.data.category_id) return firstValueFrom(this.api.sendExpense({ ...x.data, category_id: null }));
+          throw e;
+        });
+        paid++;
+      } catch (e) {
+        if (this.retryLater(e)) break;
+        this.toast.error(e, `No se pudo guardar el gasto${x.data.note ? ' «' + x.data.note + '»' : ''}`);
+      }
+      this.outbox.removeExpense(x.id);
+    }
+    if (paid) this.api.expensesChanged.next();
     if (sent) { this.api.tasksChanged.next(); this.api.notesChanged.next(); }
+    sent += paid;
     return sent;
   }
 
@@ -197,7 +214,7 @@ export class OfflineService {
   async warm(): Promise<void> {
     if (!navigator.onLine || !navigator.serviceWorker?.controller) return;
     const get = <T>(o: Observable<T>) => firstValueFrom(o).catch(() => null);
-    await Promise.all([get(this.api.tasks()), get(this.api.tasks({ include_archived: true })), get(this.api.habitsOfDay(today())), get(this.api.dayPlan())]);
+    await Promise.all([get(this.api.tasks()), get(this.api.tasks({ include_archived: true })), get(this.api.habitsOfDay(today())), get(this.api.dayPlan()), get(this.api.expenses())]);
     for (const l of ((await get(this.api.lists())) ?? []).slice(0, 12)) await get(this.api.list(l.id));
   }
 

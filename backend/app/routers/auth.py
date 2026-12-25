@@ -118,7 +118,7 @@ def update_me(data: schemas.UserUpdate, user: User = Depends(get_current_user), 
             raise HTTPException(409, "Ese email ya está en uso")
         values["email"] = email.lower()
     for k, v in values.items():
-        if v is None and k not in ("full_name", "bio", "avatar_url"):
+        if v is None and k not in ("full_name", "bio", "avatar_url", "monthly_budget_cents"):
             continue
         setattr(user, k, v)
     db.commit()

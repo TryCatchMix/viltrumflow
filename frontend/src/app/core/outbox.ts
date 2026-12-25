@@ -1,8 +1,10 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { DayPlanState, HabitDayItem, ItemListDetail, ItemListSummary, Note, Status, Task, TaskInput } from './models';
+import { DayPlanState, Expense, ExpenseInput, ExpenseMonth, HabitDayItem, ItemListDetail, ItemListSummary, Note, Status, Task, TaskInput } from './models';
 
 export interface PendingTask { id: number; data: TaskInput; created_at: string; }
 export interface PendingNote { id: number; title: string; content: string; folder: string; created_at: string; }
+/** `uid` permite reenviar el gasto sin duplicarlo si la respuesta se perdió por el camino. */
+export interface PendingExpense { id: number; data: ExpenseInput & { uid: string }; }
 /** Elemento añadido a una lista sin conexión; se puede marcar antes de que llegue al servidor. */
 export interface PendingItem { id: number; list: number; text: string; checked: boolean; }
 /** Algo marcado o desmarcado sin conexión. De cada cosa solo se guarda el último estado, que es el que se envía. */
@@ -18,7 +20,7 @@ export function markKey(m: Mark): string { return m.kind === 'habit' ? `habit:${
 export const itemKey = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
- * Lo hecho sin conexión: tareas y notas creadas, cosas marcadas y elementos añadidos a listas. Se guarda en el dispositivo (lo nuevo, con un id
+ * Lo hecho sin conexión: tareas, notas y gastos nuevos, cosas marcadas y elementos añadidos a listas. Se guarda en el dispositivo (lo nuevo, con un id
  * negativo provisional) y se muestra mezclado con lo del servidor hasta que se puede enviar.
  */
 @Injectable({ providedIn: 'root' })
@@ -27,7 +29,8 @@ export class Outbox {
   readonly notes = signal<PendingNote[]>([]);
   readonly marks = signal<PendingMark[]>([]);
   readonly items = signal<PendingItem[]>([]);
-  readonly count = computed(() => this.tasks().length + this.notes().length + this.marks().length + this.items().length);
+  readonly expenses = signal<PendingExpense[]>([]);
+  readonly count = computed(() => this.tasks().length + this.notes().length + this.expenses().length + this.marks().length + this.items().length);
   private seq = 0;
 
   constructor() {
@@ -37,15 +40,16 @@ export class Outbox {
       this.notes.set(saved.notes ?? []);
       this.marks.set(saved.marks ?? []);
       this.items.set(saved.items ?? []);
+      this.expenses.set(saved.expenses ?? []);
       this.seq = Math.max(0, ...this.marks().map(m => m.seq));
     } catch { /* almacenamiento ilegible: se empieza vacío */ }
   }
 
   private save() {
-    try { localStorage.setItem(KEY, JSON.stringify({ tasks: this.tasks(), notes: this.notes(), marks: this.marks(), items: this.items() })); } catch { /* sin espacio */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ tasks: this.tasks(), notes: this.notes(), marks: this.marks(), items: this.items(), expenses: this.expenses() })); } catch { /* sin espacio */ }
   }
   private nextId(): number {
-    return Math.min(0, ...this.tasks().map(t => t.id), ...this.notes().map(n => n.id), ...this.items().map(i => i.id)) - 1;
+    return Math.min(0, ...this.tasks().map(t => t.id), ...this.notes().map(n => n.id), ...this.items().map(i => i.id), ...this.expenses().map(e => e.id)) - 1;
   }
 
   addTask(data: TaskInput): PendingTask {
@@ -73,6 +77,34 @@ export class Outbox {
     return this.notes().find(n => n.id === id);
   }
   removeNote(id: number) { this.notes.update(l => l.filter(n => n.id !== id)); this.save(); }
+
+  // ---- Gastos ----
+  addExpense(data: PendingExpense['data']): Expense {
+    const e = { id: this.nextId(), data };
+    this.expenses.update(l => [e, ...l]);
+    this.save();
+    return asExpense(e);
+  }
+  updateExpense(id: number, data: Partial<ExpenseInput>): Expense | undefined {
+    this.expenses.update(l => l.map(e => (e.id === id ? { ...e, data: { ...e.data, ...data } } : e)));
+    this.save();
+    const e = this.expenses().find(x => x.id === id);
+    return e && asExpense(e);
+  }
+  removeExpense(id: number) { this.expenses.update(l => l.filter(e => e.id !== id)); this.save(); }
+  overMonth(m: ExpenseMonth): ExpenseMonth {
+    const mine = this.expenses().filter(e => e.data.day.startsWith(m.month)).map(asExpense);
+    if (!mine.length) return m;
+    const extra = mine.reduce((n, e) => n + e.amount_cents, 0);
+    const byCategory = new Map(m.by_category.map(c => [c.category_id, c.total_cents]));
+    for (const e of mine) byCategory.set(e.category_id, (byCategory.get(e.category_id) ?? 0) + e.amount_cents);
+    return {
+      ...m, total_cents: m.total_cents + extra, daily_cents: m.daily_cents + extra,
+      expenses: [...mine, ...m.expenses].sort((a, b) => b.day.localeCompare(a.day)),
+      by_category: [...byCategory].map(([category_id, total_cents]) => ({ category_id, total_cents })).sort((a, b) => b.total_cents - a.total_cents),
+      history: m.history.map(h => (h.month === m.month ? { ...h, daily_cents: h.daily_cents + extra } : h)),
+    };
+  }
 
   // ---- Marcas ----
   mark(m: Mark, at = new Date().toISOString()) {
@@ -145,7 +177,12 @@ export class Outbox {
     });
   }
 
-  clear() { this.tasks.set([]); this.notes.set([]); this.marks.set([]); this.items.set([]); localStorage.removeItem(KEY); }
+  clear() { this.tasks.set([]); this.notes.set([]); this.marks.set([]); this.items.set([]); this.expenses.set([]); localStorage.removeItem(KEY); }
+}
+
+export function asExpense(p: PendingExpense): Expense {
+  const { uid, ...d } = p.data;
+  return { id: p.id, ...d, is_fixed: false, recurring_id: null, pending: true };
 }
 
 /** Forma de tarea completa para pintar una pendiente en las listas. */

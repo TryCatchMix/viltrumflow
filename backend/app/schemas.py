@@ -72,6 +72,8 @@ class UserUpdate(BaseModel):
     mood_reminder_hour: Optional[int] = Field(None, ge=12, le=23)
     morning_summary: Optional[bool] = None
     morning_summary_hour: Optional[int] = Field(None, ge=5, le=12)
+    currency: Optional[str] = Field(None, pattern=r"^[A-Z]{3}$")
+    monthly_budget_cents: Optional[int] = Field(None, ge=1, le=1_000_000_000)
 
     @field_validator("timezone")
     @classmethod
@@ -111,6 +113,8 @@ class UserOut(ORM):
     mood_reminder_hour: int = 21
     morning_summary: bool = False
     morning_summary_hour: int = 8
+    currency: str = "EUR"
+    monthly_budget_cents: Optional[int] = None
     created_at: datetime
     last_login: Optional[datetime] = None
     has_password: bool = True
@@ -456,7 +460,7 @@ class ImportResult(BaseModel):
 
 # ---------- Recordatorios ----------
 class ReminderOut(Out):
-    kind: Literal["reminder", "assigned", "habit", "mood", "morning"] = "reminder"
+    kind: Literal["reminder", "assigned", "habit", "mood", "morning", "expense"] = "reminder"
     task_id: int
     title: str
     due_date: Optional[datetime] = None

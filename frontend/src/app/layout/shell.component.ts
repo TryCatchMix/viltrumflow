@@ -82,7 +82,7 @@ function readCollapsed(): string[] {
     <main>
       @if (!offline.online()) {
         <div class="offline" role="status"><app-icon name="offline" [size]="14" />
-          Sin conexión. Puedes marcar tareas, rutinas y listas, crear tareas y escribir notas; se enviará al volver.@if (offline.pending()) { <strong>{{ offline.pending() }} sin enviar</strong> }</div>
+          Sin conexión. Puedes marcar tareas, rutinas y listas, crear tareas, apuntar gastos y escribir notas; se enviará al volver.@if (offline.pending()) { <strong>{{ offline.pending() }} sin enviar</strong> }</div>
       } @else if (offline.pending()) {
         <div class="offline sync" role="status"><app-icon name="sync" [size]="14" /> {{ offline.pending() }} cambio(s) pendientes de sincronizar
           <button class="btn sm" (click)="offline.sync()">Sincronizar</button></div>

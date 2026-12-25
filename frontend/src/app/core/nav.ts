@@ -40,6 +40,11 @@ export const SECTIONS: NavSection[] = [
       { path: '/review', icon: 'history', label: 'Revisión semanal', hint: 'balance y metas de la semana' },
     ],
   },
+  {
+    id: 'personal', label: 'Personal', links: [
+      { path: '/expenses', icon: 'wallet', label: 'Gastos', hint: 'dinero, suscripciones y recibos' },
+    ],
+  },
 ];
 
 /** Sin mayúsculas ni tildes, para que «revision» encuentre «Revisión». */

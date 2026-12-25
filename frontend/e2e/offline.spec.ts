@@ -110,7 +110,7 @@ test('sin conexión: crear tareas y notas nuevas, que se envían al reconectar',
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({ title: 'Comprar billetes de tren', priority: 'high', tags: ['viaje'] });
   expect(tasks[0].due_date).not.toBeNull();
-  expect(await page.evaluate(() => localStorage.getItem('vf-outbox'))).toBe('{"tasks":[],"notes":[],"marks":[],"items":[]}');
+  expect(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('vf-outbox')!)).flat())).toEqual([]);  // nada por enviar
 });
 
 test('sin conexión: volver a tener red con la nota abierta tampoco pisa un cambio hecho en otro dispositivo', async ({ browser, request }) => {

@@ -5,7 +5,9 @@ import { Subject, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs
 import { ApiService } from '../core/api.service';
 import { STATUS_LABEL, Status } from '../core/models';
 import { HOME, SECTIONS, SETTINGS, TRASH, fold } from '../core/nav';
+import { formatMoney, parseExpense } from '../core/money';
 import { quickToTask } from '../core/quick-task';
+import { AuthService } from '../core/auth.service';
 import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/toast.service';
 import { today } from '../core/util';
@@ -58,6 +60,7 @@ export class CommandPaletteComponent {
   private theme = inject(ThemeService);
   private dialog = inject(TaskDialogService);
   private toast = inject(ToastService);
+  private auth = inject(AuthService);
   @ViewChild('input') input?: ElementRef<HTMLInputElement>;
 
   open = signal(false);
@@ -70,6 +73,7 @@ export class CommandPaletteComponent {
     { icon: 'note', label: 'Nueva nota', run: () => this.newNote('') },
     { icon: 'calendar', label: 'Abrir nota diaria de hoy', run: () => this.daily() },
     { icon: 'plus', label: 'Nueva tarea', run: () => this.dialog.create() },
+    { icon: 'wallet', label: 'Apuntar un gasto', hint: 'o escribe «12,50 café»', run: () => { this.router.navigate(['/expenses'], { queryParams: { new: 1 } }); } },
     ...[HOME, ...SECTIONS.flatMap(x => x.links), TRASH, SETTINGS].map(l => ({
       icon: l.icon, label: `Ir a ${l.label}`, hint: l.hint, run: () => { this.router.navigate([l.path]); },
     })),
@@ -97,7 +101,15 @@ export class CommandPaletteComponent {
           { icon: 'plus', label: `Crear nota «${q}»`, run: () => this.newNote(q) },
           { icon: 'plus', label: `Crear tarea «${q}»`, hint: 'admite «mañana 10:00 #etiqueta !alta»', run: () => this.quickTask(q) },
         ];
-        this.set([...found, ...cmds, ...create]);
+        const spent = parseExpense(q);
+        const currency = this.auth.user()?.currency ?? 'EUR';
+        const expense: Item[] = !spent || !(spent.note || /^gasto/i.test(q)) ? [] : [{
+          icon: 'wallet', label: `Apuntar gasto: ${formatMoney(spent.amount_cents, currency)}${spent.note ? ' · ' + spent.note : ''}`, hint: 'hoy',
+          run: () => this.quickExpense(spent),
+        }];
+        // Un importe delante casi siempre es un gasto; detrás («capítulo 3») puede ser cualquier cosa y no va el primero
+        const first = /^(gasto\s|\d)/i.test(q);
+        this.set([...(first ? expense : []), ...found, ...cmds, ...create, ...(first ? [] : expense)]);
       },
     });
   }
@@ -136,6 +148,21 @@ export class CommandPaletteComponent {
         next: t => this.toast.success(`Tarea creada: ${t.title}`), error: e => this.toast.error(e, 'No se pudo crear la tarea'),
       }),
       error: e => this.toast.error(e),
+    });
+  }
+
+  /** La categoría se toma de la última vez que se apuntó ese concepto. */
+  private quickExpense(x: { amount_cents: number; note: string }) {
+    const save = (category_id: number | null, emoji = '') => this.api.createExpense({ ...x, category_id, day: today() }).subscribe({
+      next: e => this.toast.success(`${e.pending ? 'Gasto guardado en este dispositivo' : 'Gasto apuntado'}: ${formatMoney(x.amount_cents, this.auth.user()?.currency)}${x.note ? ' · ' + x.note : ''} ${emoji}`.trim()),
+      error: e => this.toast.error(e, 'No se pudo apuntar el gasto'),
+    });
+    this.api.expenses().subscribe({
+      next: m => {
+        const id = m.known.find(k => fold(k.note) === fold(x.note))?.category_id ?? null;
+        save(id, m.categories.find(c => c.id === id)?.emoji);
+      },
+      error: () => save(null),
     });
   }
 

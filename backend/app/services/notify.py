@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..security import create_token, password_version
-from ..models import DayPlan, Habit, HabitCheck, MoodEntry, PushSubscription, ServerKey, Status, Task, User
-from . import access
+from ..models import DayPlan, Habit, HabitCheck, MoodEntry, PushSubscription, RecurringExpense, ServerKey, Status, Task, User
+from . import access, expenses
 from .reminders import OPEN, WINDOW, due_reminders, user_tz
 
 logger = logging.getLogger(__name__)
 
 HABIT_WINDOW = timedelta(hours=3)  # pasado este margen tras la hora prevista ya no se avisa (sería tarde)
+EXPENSE_HOUR = 9
 MOOD_TITLE = "¿Cómo ha ido el día?"
 ACTION_VALID = timedelta(hours=48)  # un aviso visto a la mañana siguiente aún se puede responder
 MORNING_WINDOW = timedelta(hours=4)  # si el servidor estuvo parado, el resumen aún llega dentro de este margen
@@ -35,6 +36,7 @@ def gather(db: Session, user: User, now: datetime) -> List[dict]:
     Avisos pendientes para el usuario. Los marca como entregados (sin hacer commit): el canal que los
     recoge primero —la app abierta o el push— es el que avisa, y el otro ya no los repite.
     """
+    expenses.settle(db, user, now.astimezone(user_tz(user)).date())  # anota los cobros que hayan llegado, para que el aviso sea siempre del siguiente
     out: List[dict] = []
     for t in due_reminders(db, user, now, "browser"):
         out.append({"kind": "reminder", "task_id": t.id, "title": t.title, "due_date": t.due_date, "all_day": t.all_day})
@@ -60,6 +62,7 @@ def gather(db: Session, user: User, now: datetime) -> List[dict]:
     out += _habit_notices(db, user, now)
     out += _mood_notice(db, user, now)
     out += _morning_notice(db, user, now)
+    out += _expense_notice(db, user, now)
     return out
 
 
@@ -118,6 +121,20 @@ def _morning_notice(db: Session, user: User, now: datetime) -> List[dict]:
     summary = morning_summary(db, user, today)
     return [{"kind": "morning", "task_id": user.id, "title": summary["body"], "due_date": None, "all_day": False,
              "by": summary["url"]}]
+
+
+def _expense_notice(db: Session, user: User, now: datetime) -> List[dict]:
+    """Cobros fijos que se acercan, juntos en un solo aviso."""
+    local = now.astimezone(user_tz(user))
+    if local.hour < EXPENSE_HOUR:
+        return []
+    due = expenses.to_remind(db, user, local.date())
+    if not due:
+        return []
+    for r in due:
+        r.reminded_for = r.next_on
+    return [{"kind": "expense", "task_id": user.id, "title": expenses.reminder_text(due, user, local.date()), "due_date": None,
+             "all_day": False, "refs": [r.id for r in due]}]
 
 
 def _mood_notice(db: Session, user: User, now: datetime) -> List[dict]:
@@ -262,6 +279,8 @@ def _text(n: dict, tz) -> dict:
         return payload("Rutina pendiente", n["title"], "/today", f"vf-habit-{n['task_id']}")
     if n["kind"] == "morning":
         return payload("Buenos días ☀️", n["title"], n.get("by") or "/plan", "vf-morning")
+    if n["kind"] == "expense":
+        return payload("Próximo cobro", n["title"], "/expenses", "vf-expense")
     if n["kind"] == "mood":
         return payload(MOOD_TITLE, "Registra tu ánimo y energía en diez segundos.", "/today", "vf-mood")
     due = n["due_date"]
@@ -306,6 +325,8 @@ def _unmark(db: Session, notices: List[dict]) -> None:
             db.query(Task).filter(Task.id == n["task_id"]).update({"assigned_notified_at": None})
         elif n["kind"] == "mood":
             db.query(User).filter(User.id == n["task_id"]).update({"last_mood_reminded_on": None})
+        elif n["kind"] == "expense":
+            db.query(RecurringExpense).filter(RecurringExpense.id.in_(n["refs"])).update({"reminded_for": None})
         elif n["kind"] == "morning":
             db.query(User).filter(User.id == n["task_id"]).update({"last_morning_summary_on": None})
         else:
