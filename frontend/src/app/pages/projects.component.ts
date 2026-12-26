@@ -5,6 +5,7 @@ import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { Member, Project, ProjectTemplate, ROLE_LABEL, Role } from '../core/models';
 import { ToastService } from '../core/toast.service';
+import { AvatarComponent } from '../shared/avatar.component';
 import { IconComponent } from '../shared/icon.component';
 import { ProjectTemplatesComponent } from '../shared/project-templates.component';
 
@@ -13,7 +14,7 @@ const COLORS = ['#7c5cff', '#2a78d6', '#1baf7a', '#eda100', '#eb6834', '#e34948'
 @Component({
   selector: 'app-projects',
   standalone: true,
-  imports: [FormsModule, RouterLink, IconComponent, ProjectTemplatesComponent],
+  imports: [AvatarComponent, FormsModule, RouterLink, IconComponent, ProjectTemplatesComponent],
   template: `
   <div class="page">
     <div class="page-head">
@@ -42,6 +43,7 @@ const COLORS = ['#7c5cff', '#2a78d6', '#1baf7a', '#eda100', '#eb6834', '#e34948'
             <span [style.width.%]="pct(p)" [style.background]="p.color"></span>
           </div>
           <footer class="row"><span class="muted">{{ p.completed_tasks }} de {{ p.total_tasks }} tareas · {{ pct(p) }}%</span><span class="spacer"></span>
+            <a [routerLink]="['/projects', p.id, 'timeline']" [attr.aria-label]="'Cronograma de ' + p.name">Cronograma</a>
             <a [routerLink]="['/tasks']" [queryParams]="{ project: p.id }">Ver tareas</a></footer>
         </article>
       } @empty {
@@ -72,7 +74,7 @@ const COLORS = ['#7c5cff', '#2a78d6', '#1baf7a', '#eda100', '#eb6834', '#e34948'
         <ul class="members">
           @for (m of members(); track m.user_id) {
             <li class="row">
-              <span class="avatar">{{ m.name.charAt(0).toUpperCase() }}</span>
+              <app-avatar [name]="m.name" [emblem]="m.emblem" [frame]="m.frame" [size]="26" />
               <span class="truncate"><strong>{{ m.name }}</strong> <span class="muted">&#64;{{ m.username }}@if (m.user_id === me()) { (tú) }</span></span>
               <span class="spacer"></span>
               @if (m.role === 'owner' || p.role !== 'owner') { <span class="chip">{{ roleLabel[m.role] }}</span> }
@@ -129,7 +131,6 @@ const COLORS = ['#7c5cff', '#2a78d6', '#1baf7a', '#eda100', '#eb6834', '#e34948'
     .actions { display: flex; }
     .wide { max-width: 520px; } .invite .role, .members .role { width: 140px; flex: none; } .small { font-size: 12px; }
     .members { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; li { min-height: 36px; } .muted { margin-left: 6px; } }
-    .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--surface-3); display: grid; place-content: center; font-size: 12px; font-weight: 600; flex: none; }
   `],
 })
 export class ProjectsComponent implements OnInit {

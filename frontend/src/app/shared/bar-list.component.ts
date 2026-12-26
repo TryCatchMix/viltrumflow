@@ -7,18 +7,21 @@ export interface Bar { label: string; value: number; total?: number; color?: str
   selector: 'app-bar-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.tall]': 'tall' },
   template: `
-  @for (b of bars; track b.label) {
+  @for (b of bars; track $index) {
     <div class="bar" [title]="b.hint ?? (b.total !== undefined ? b.value + ' de ' + b.total : b.label + ': ' + b.value)">
-      <span class="label truncate">@if (b.color && dots) { <i [style.background]="b.color"></i> }{{ b.label }}</span>
+      <span class="label">@if (b.color && dots) { <i [style.background]="b.color"></i> }<span class="truncate">{{ b.label }}</span></span>
       <span class="track"><span class="fill" [style.width.%]="pct(b)" [style.background]="progress ? (b.color || 'var(--series-1)') : 'var(--series-1)'"></span></span>
       <span class="value">{{ b.display ?? (b.total !== undefined ? b.value + '/' + b.total : b.value) }}</span>
     </div>
   } @empty { <p class="muted">{{ empty }}</p> }`,
   styles: [`
-    :host { display: grid; gap: 10px; }
-    .bar { display: grid; grid-template-columns: minmax(80px, 34%) 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
-    .label { color: var(--text-2); display: flex; align-items: center; gap: 6px; } i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    /* Todas las filas comparten columnas: las barras parten y acaban en el mismo sitio y se pueden comparar */
+    :host { display: grid; grid-template-columns: minmax(80px, 34%) 1fr auto; gap: 10px; }
+    .bar { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; font-size: 13px; } p { grid-column: 1 / -1; }
+    :host(.tall) { grid-template-columns: 1fr auto; row-gap: 12px; .bar { row-gap: 4px; } .track { grid-row: 2; grid-column: 1 / -1; height: 8px; } }
+    .label { color: var(--text-2); min-width: 0; display: flex; align-items: center; gap: 6px; } i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
     .track { height: 10px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
     .fill { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 0; transition: width .3s; }
     .bar:hover .fill { filter: brightness(1.15); }
@@ -28,6 +31,8 @@ export interface Bar { label: string; value: number; total?: number; color?: str
 export class BarListComponent {
   @Input() bars: Bar[] = [];
   @Input() empty = 'Sin datos';
+  /** Nombre y valor encima de la barra: para nombres largos en poco ancho. */
+  @Input() tall = false;
   @Input() progress = false;
   /** Punto de color junto a la etiqueta (identifica al proyecto); desactívalo si el color es un estado. */
   @Input() dots = true;

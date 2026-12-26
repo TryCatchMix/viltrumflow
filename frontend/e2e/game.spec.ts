@@ -13,10 +13,10 @@ test('hoy: rutinas como checks, tareas del día y estadísticas de cumplimiento'
   await page.keyboard.press('Enter');
   await expect(page.locator('.summary')).toContainText('0 de 2');
 
-  await routine.locator('.check').check();
+  await routine.locator('.check').click();
   await expect(toast(page).filter({ hasText: '+10 XP' })).toBeVisible();
   await expect(routine).toContainText('a las');  // queda anotada la hora
-  await page.locator('.item', { hasText: 'Enviar informe' }).locator('.check').check();
+  await page.locator('.item', { hasText: 'Enviar informe' }).locator('.check').click();
   await expect(page.locator('.summary')).toContainText('2 de 2');
   await expect(page.locator('.summary')).toContainText('Día completo');
   await expect(page.locator('.sidebar .level')).toContainText('Aspirante');
@@ -25,7 +25,7 @@ test('hoy: rutinas como checks, tareas del día y estadísticas de cumplimiento'
   // desmarcar retira la experiencia
   await routine.locator('.check').uncheck();
   await expect.poll(async () => (await api('GET', '/game/profile')).xp).toBe(25);
-  await routine.locator('.check').check();
+  await routine.locator('.check').click();
 
   // gestionar: solo de lunes a viernes, con hora prevista y más difícil
   await page.getByRole('tab', { name: 'Rutinas' }).click();
@@ -87,7 +87,7 @@ test('progreso: experiencia según dificultad, subida de nivel y rangos', async 
 
   await page.goto('/tasks');
   await expect(page.locator('.sidebar .level')).toContainText('Nv. 1');
-  await page.locator('.task', { hasText: 'Revisar correo' }).locator('.check').check();
+  await page.locator('.task', { hasText: 'Revisar correo' }).locator('.check').click();
 
   const modal = page.getByRole('alertdialog');
   await expect(modal).toContainText('Nivel 2');
@@ -110,7 +110,7 @@ test('progreso: experiencia según dificultad, subida de nivel y rangos', async 
   }
   await page.goto('/tasks');
   await expect(page.locator('.sidebar .level')).toContainText('Nv. 2');  // 260 XP
-  await page.locator('.task', { hasText: 'Épica 2' }).locator('.check').check();  // 340 XP → nivel 3
+  await page.locator('.task', { hasText: 'Épica 2' }).locator('.check').click();  // 340 XP → nivel 3
   await expect(page.getByRole('alertdialog')).toContainText('Nuevo rango');
   await expect(page.getByRole('alertdialog').locator('h2')).toHaveText('Recluta');
 });

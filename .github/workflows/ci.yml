@@ -103,6 +103,7 @@ jobs:
           test "$code" = "401" || { docker compose -f docker-compose.prod.yml logs; exit 1; }
           curl -fsS http://localhost:8080/ | grep -q "<app-root>"
           curl -fsS -o /dev/null http://localhost:8080/ngsw-worker.js
+          curl -fsSI http://localhost:8080/sw.js | grep -qi 'cache-control: no-cache'
       - name: Copia de seguridad y restauración
         env:
           DB_USER: viltrum

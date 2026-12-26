@@ -23,13 +23,19 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Rutinas flexibles** | Días concretos o «N veces por semana», cantidad diaria («8 vasos») y aviso a la hora prevista |
 | **Planificador del día** | Vista *Día* del calendario: arrastra tareas y rutinas a una hora, mueve bloques y alarga su duración |
 | **Revisión semanal** | Resumen de la semana, reprogramar lo atrasado y fijar objetivos para la siguiente |
-| **Avisos con la app cerrada** | Notificaciones Web Push de recordatorios, rutinas, tareas asignadas y fin del Pomodoro |
+| **Avisos con la app cerrada** | Notificaciones Web Push de recordatorios, rutinas, tareas asignadas y fin del Pomodoro, con botones «Hecha» y «Posponer 1 h» |
 | **Estadísticas de rutinas** | Qué se cumple y qué no día a día, porcentaje, rachas, a qué hora se marcan, puntualidad frente a la hora prevista y cumplimiento por día de la semana |
 | **Pomodoro** | Reloj configurable (concentración, descansos, bloques por serie, inicio automático, sonido y aviso); cada bloque suma tiempo a la tarea elegida |
 | **Progreso** | Experiencia por tareas, rutinas y concentración; niveles, diez rangos del Imperio, logros y gráficos |
 | **Plan del día** | Ritual de inicio (3 prioridades, intención, horario) y de cierre (lo hecho, lo pendiente a mañana, ánimo y reflexión) |
 | **Resumen de la mañana** | Aviso a la hora elegida con las tareas de hoy, las atrasadas y las rutinas, que lleva a planificar el día |
 | **Listas reutilizables** | Compra, maleta, «antes de salir»…: marcar, quitar lo comprado o desmarcar todo, «lo de siempre» y listas compartidas |
+| **Gastos** | Apuntar un gasto en segundos (también sin conexión), suscripciones y recibos que se anotan solos, aviso antes del cobro, categorías y presupuesto mensual |
+| **Dependencias y cronograma** | Tareas que esperan a otras del mismo proyecto, aviso al completar una bloqueada y cronograma (Gantt) por proyecto con barras que se arrastran |
+| **Informe de tiempo** | Horas por fechas, proyecto, tarea y etiqueta, sumando concentración, cronómetro y lo apuntado a mano; se descarga en CSV |
+| **Verificación en dos pasos** | Opcional: código de una app del móvil además de la contraseña, con códigos de recuperación |
+| **Tienda** | Temas de color, insignias y marcos para el avatar, con las monedas que se ganan |
+| **Contactos** | Cumpleaños en el calendario y con aviso previo, ideas de regalo, notas y recordatorio de con quién hace tiempo que no hablas; a mano o desde un archivo `.vcf` |
 | **Captura por voz** | Micrófono en Tareas, Hoy, Plan del día y Listas: «llamar al dentista mañana a las diez y media prioridad alta» |
 | **Plantillas de proyecto** | Proyectos con sus tareas y subtareas ya hechas («Mudanza», «Preparar un examen», «Viaje»…) y fechas relativas al día de inicio; guarda los tuyos como plantilla |
 | **Objetivos a largo plazo** | Metas con fecha límite que agrupan proyectos, tareas, rutinas e hitos; avance, ritmo esperado y experiencia al cumplirlas |
@@ -47,8 +53,8 @@ notas Markdown con `[[enlaces]]` al estilo Obsidian, vista de grafo y panel con 
 | **Panel** | Actividad diaria, carga pendiente, reparto por estado / prioridad y avance por proyecto |
 | **Proyectos compartidos** | Invita a otros usuarios como editores o con solo lectura, asigna tareas a un responsable y recibe aviso cuando te asignan una |
 | **Papelera** | Las notas y tareas eliminadas se pueden restaurar durante 30 días |
-| **Sin conexión** | Instalable como aplicación (PWA): se abre sin red, muestra lo ya consultado y permite seguir escribiendo notas |
-| **General** | Buscador y comandos con `Ctrl/⌘ + K`, tema claro/oscuro, diseño adaptable a móvil |
+| **Sin conexión** | Instalable como aplicación (PWA): se abre sin red y permite marcar tareas, rutinas y listas, crear tareas, apuntar gastos y escribir notas |
+| **General** | Menú por secciones plegables, buscador y comandos con `Ctrl/⌘ + K` (llega a cualquier pantalla), tema claro/oscuro, diseño adaptable a móvil |
 
 ## Puesta en marcha
 
@@ -91,6 +97,12 @@ Pruebas de navegador (Playwright), contra la build de producción. Arrancan sola
 cd frontend
 npx playwright install chromium   # solo la primera vez
 npm run e2e                       # compila y ejecuta; `npm run e2e:only` reutiliza la build
+```
+
+`E2E_SLOT` da a cada proceso sus propios puertos y base de datos, para repartirlas y que tarden menos:
+
+```bash
+for i in 0 1 2 3; do E2E_SLOT=$i npx playwright test --shard=$((i+1))/4 & done; wait
 ```
 
 Cada push y cada pull request ejecutan en GitHub Actions los tests del backend (SQLite y PostgreSQL), las
@@ -256,6 +268,60 @@ salir de casa**, o de una vacía.
 - **Compartir**: invita por nombre de usuario o email; quien entra puede ver, añadir y marcar (la lista se refresca sola
   cada 20 segundos). Se puede consultar sin conexión.
 
+## Dependencias y cronograma
+
+- **Espera a que se terminen**: en la ficha de una tarea de un proyecto, elige qué otras tareas del mismo proyecto van antes.
+  Mientras falte alguna, aparece como «bloqueada» en Tareas, Tablero y Hoy. Se puede completar igualmente: la app solo pide
+  confirmación (los botones de las notificaciones no preguntan). No se permiten círculos.
+- Al terminar la última que faltaba, un aviso dice qué tareas se pueden empezar ya.
+- **Empieza**: fecha de inicio opcional para las tareas que duran varios días. Al mover la fecha de fin, el inicio se mueve con ella.
+- **Cronograma** (Proyectos → Cronograma): barras por días, semanas o meses, con flechas entre las que dependen unas de otras.
+  Si una empieza antes de que acabe la que espera, **Ajustar fechas** retrasa lo justo esa y las siguientes.
+- Al cambiar una tarea de proyecto se quitan sus dependencias. Las plantillas de proyecto no las guardan.
+
+## Informe de tiempo
+
+En **Progreso → Informe de tiempo**. Cada persona ve solo sus horas, también en los proyectos compartidos.
+
+- **De dónde sale**: los bloques de Enfoque, el cronómetro de las tareas y lo que se apunta con **Apuntar tiempo** (una reunión,
+  algo hecho lejos de la pantalla). Se escribe como `1:30`, `45 min` o `2 h`.
+- **Qué muestra**: total, media, horas por día, semana o mes según el periodo (un año como máximo), y reparto por proyecto, tarea y
+  etiqueta. Lo que tiene varias etiquetas cuenta en cada una.
+- **CSV**: con punto y coma y coma decimal, para abrirlo directamente en Excel en español.
+- El cronómetro cuenta en el día en que se puso en marcha. Corregir a mano el tiempo de una tarea añade la diferencia hoy, o la
+  quita de lo último apuntado. Los bloques de Enfoque no se editan desde aquí.
+- El tiempo de cronómetro anterior a esta versión solo tenía el total, sin fecha: sigue en cada tarea, pero no sale en el informe.
+
+## Gastos
+
+En **Personal → Gastos**. Solo los ve su dueño: no hay gastos compartidos ni conexión con bancos.
+
+- **Apuntar**: importe, concepto e Intro. El concepto recuerda su categoría de la última vez. También desde el buscador rápido
+  (`Ctrl/⌘ + K` y «12,50 café») y con el acceso directo «Apuntar gasto» del icono de la app instalada. Sin conexión queda en
+  el dispositivo y se envía una sola vez al volver la red.
+- **Gastos fijos**: suscripciones y recibos semanales, mensuales, cada 2, 3 o 6 meses, o anuales. Cada cobro se apunta solo al
+  llegar su día; si el recibo varía, se corrige ese cobro sin tocar los demás. Un cobro del día 31 pasa al último día en los
+  meses cortos. Se pueden pausar o ponerles fecha final, y al eliminarlos se conserva lo ya cobrado.
+- **Aviso** entre 1 y 30 días antes de cada cobro, a partir de las 9:00; si coinciden varios, llegan en un solo aviso.
+- **El mes**: total comparado con el mes anterior *a estas alturas*, reparto por categorías, cobros que faltan y gráfico de 12 meses.
+- **Presupuesto** opcional: descuenta los cobros que faltan y dice cuánto queda al día hasta fin de mes.
+
+La moneda (euro por defecto) y las categorías se cambian en *Ajustar*. Cambiar la moneda no convierte lo ya apuntado.
+
+## Contactos y cumpleaños
+
+En **Personal → Contactos**. Solo los ve su dueño y no se pide permiso a Google Contacts.
+
+- **Añadir**: a mano, o con **Importar .vcf** (el archivo que exporta la agenda del móvil). El archivo se lee en el navegador y
+  solo se envían las personas que marques. A quien ya esté con el mismo nombre se le completan los datos que falten, sin
+  cambiar los que tenía. Las fotos no se importan.
+- **Cumpleaños**: el año es opcional. Salen en el calendario, en el resumen de la mañana y con un aviso con la antelación que
+  elijas (7 días de serie) y otro el mismo día, desde las 9:00 de tu zona horaria. El 29 de febrero se celebra el 28 los años
+  que no son bisiestos.
+- **Ideas de regalo**: aparecen en el aviso previo; al marcarlas como regaladas se conservan para no repetir.
+- **Mantener el contacto**: elige cada cuánto quieres hablar con alguien y apunta cuándo habláis. Si pasa el plazo, avisa, y lo
+  recuerda otra vez a la semana.
+
 ## Captura por voz
 
 El botón de micrófono (en navegadores con reconocimiento de voz: Chrome, Edge, Android; Safari desde iOS 14.5) aparece
@@ -300,6 +366,17 @@ En **Misiones** (menú lateral):
 - **Recompensas propias**: premios que te pones tú («una tarde libre», «comprarme el libro») con un precio en monedas;
   pueden repetirse o ser de una sola vez. Un canje se puede deshacer desde el historial de movimientos.
 
+## Tienda
+
+En **Progreso → Tienda** se cambian monedas por adornos. No se vende nada que cambie lo que la aplicación puede hacer.
+
+- **Temas de color** (acento de toda la aplicación, en claro y oscuro), **insignias** (en lugar de la inicial) y **marcos** del avatar.
+  Insignias y marcos también los ve quien comparte un proyecto contigo.
+- **Probar** los enseña sin gastar nada, hasta salir de la tienda. Al comprar uno queda puesto; se cambian o se quitan cuando se quiera.
+- Las compras no se devuelven y salen en los movimientos de monedas.
+- Para añadir artículos: nombre y precio en `backend/app/services/shop.py`, y el dibujo en `frontend/src/app/core/cosmetics.ts` (los
+  temas, también en `styles.scss`). Una prueba avisa si a alguno le falta el dibujo.
+
 ## Recordatorios y email
 
 - **Con la app cerrada (Web Push)**: en *Ajustes → Recordatorios y avisos → Avisos con la app cerrada* pulsa
@@ -308,6 +385,10 @@ En **Misiones** (menú lateral):
   iPhone y iPad, con la app añadida a la pantalla de inicio (iOS 16.4 o posterior). Las claves VAPID se generan solas
   la primera vez; `VAPID_SUBJECT` (opcional) identifica el servidor ante los servicios de push (`mailto:` o `https://`).
 
+- **Botones en los avisos** (Android y escritorio): «Hecha» y «Posponer 1 h» en los recordatorios de tareas y rutinas
+  («Sumar 1» en las que tienen cantidad), sin abrir la app y con «Deshacer» en la confirmación. Posponer no cambia la
+  fecha de la tarea. El aviso no lleva tu sesión, sino un permiso firmado que solo sirve para esa tarea o rutina,
+  una vez y durante 48 horas. En iPhone los avisos web no admiten botones: al pulsarlo se abre esa tarea.
 - **En el navegador**: en *Ajustes → Recordatorios y avisos* pulsa «Activar». Los avisos llegan mientras
   ViltrumFlow está abierto en una pestaña (no hay notificaciones push con la app cerrada).
 - **Por email**: define `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `SMTP_FROM` en `.env`, reinicia el
@@ -345,11 +426,15 @@ Disponible en la build de producción (no con `ng serve`) y servida por HTTPS o 
 
 - **Instalar**: el navegador ofrece «Instalar ViltrumFlow» en la barra de direcciones o en su menú.
 - **Leer sin red**: la aplicación se abre y muestra las tareas, notas y proyectos que ya habías consultado con conexión.
+  Las listas, las tareas y las rutinas de hoy se guardan solas al abrir la app, aunque no las hayas visitado.
+- **Marcar sin red**: completar tareas y subtareas, moverlas de columna, marcar rutinas y marcar o añadir en las listas.
+  Se envía al volver la red el último estado de cada cosa, con la hora a la que se marcó de verdad. También funciona
+  con mala cobertura: si el servidor no responde, se guarda y se reintenta cada 30 segundos.
 - **Escribir notas sin red**: los cambios se guardan en el dispositivo y se envían al reconectar. Si la nota cambió
   mientras tanto en otro sitio, no se sobrescribe: tu versión se guarda como «Título (copia sin conexión)».
-- **Crear tareas y notas sin red**: se guardan en el dispositivo marcadas como «pendiente» (se pueden corregir o
+- **Crear tareas, notas y gastos sin red**: se guardan en el dispositivo marcadas como «pendiente» (se pueden corregir o
   borrar) y se envían al reconectar.
-- **Lo demás necesita conexión**: modificar tareas que ya existen, proyectos, comentarios o subir imágenes sin red
+- **Lo demás necesita conexión**: editar tareas que ya existen (título, fecha…), proyectos, comentarios o subir imágenes sin red
   muestra un aviso y no se guarda.
 - Al cerrar sesión se borran del dispositivo los datos guardados para uso sin conexión.
 
@@ -387,6 +472,13 @@ cascada eliminaría filas relacionadas); añadir o quitar columnas funciona sin 
 - **Recuperar contraseña**: «¿Has olvidado tu contraseña?» envía por email un enlace de un solo uso que caduca a los
   30 minutos. Necesita SMTP configurado; sin él, la pantalla lo indica.
 - **Cierre de sesiones**: cambiar o restablecer la contraseña invalida todas las sesiones abiertas en otros dispositivos.
+- **Verificación en dos pasos** (opcional, **Ajustes → Verificación en dos pasos**): además de la contraseña, un código de una app
+  como Google Authenticator, Aegis o Bitwarden. Al activarla se muestran 10 códigos de recuperación de un solo uso para entrar sin
+  el móvil. Tras 6 códigos fallidos hay que esperar 15 minutos. Al entrar con Google no se pide: esa cuenta tiene su propia protección.
+  - Las claves se guardan cifradas con `SECRET_KEY`. Si la cambias, los códigos de la app dejan de valer: entra con uno de
+    recuperación, desactívala y vuelve a activarla.
+  - Quien pierda el móvil y los códigos necesita a quien administra el servidor:
+    `docker compose -f docker-compose.prod.yml exec backend python -m app.disable_2fa <usuario>`
 
 ## Copias de seguridad
 
@@ -441,16 +533,21 @@ Todas las rutas cuelgan de `/api/v1` y, salvo registro e inicio de sesión, requ
 | Recurso | Rutas |
 | --- | --- |
 | Sesión | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` · `GET/PUT/DELETE /auth/me` · `POST /auth/change-password` · `GET /auth/providers` |
+| Verificación en dos pasos | `POST /auth/login/2fa` · `GET /auth/2fa` · `POST /auth/2fa/setup`, `/enable`, `/recovery-codes`, `/disable` |
 | Google (acceso) | `GET /auth/google/start` · `GET /auth/google/callback` · `POST /auth/google/exchange` · `POST /auth/google/link-ticket` · `DELETE /auth/google/link` |
 | Tareas | `GET/POST /tasks` · `GET/PUT/DELETE /tasks/{id}` · `PATCH /tasks/{id}/move` · `/tasks/{id}/comments` |
-| Proyectos | `GET/POST /projects` · `GET/PUT/DELETE /projects/{id}` · `GET/POST /projects/{id}/members` · `PUT/DELETE /projects/{id}/members/{user_id}` |
+| Proyectos | `GET/POST /projects` · `GET/PUT/DELETE /projects/{id}` · `POST /projects/{id}/reschedule` · `GET/POST /projects/{id}/members` · `PUT/DELETE /projects/{id}/members/{user_id}` |
 | Rutinas | `GET/POST /habits` · `PUT/DELETE /habits/{id}` · `GET /habits/day` · `PUT /habits/{id}/check` · `GET /habits/stats` |
-| Avisos push y revisión | `GET /push/key` · `POST /push/subscribe` · `POST /push/unsubscribe` · `POST /push/test` · `GET/PUT /review` · `POST /review/complete` · `GET /review/today` · `PUT /review/goal` |
+| Avisos push y revisión | `GET /push/key` · `POST /push/subscribe` · `POST /push/unsubscribe` · `POST /push/test` · `POST /push/action` · `GET/PUT /review` · `POST /review/complete` · `GET /review/today` · `PUT /review/goal` |
 | Pomodoro y progreso | `GET/PUT /pomodoro/settings` · `POST /pomodoro/sessions` · `GET /pomodoro/stats` · `GET /game/profile` · `GET /game/history` |
+| Tienda | `GET /game/shop` · `POST /game/shop/{id}/buy` · `PUT /game/shop/wearing` |
 | Plan del día | `GET /day-plan` · `PUT /day-plan/{día}` · `POST /day-plan/{día}/close` · `GET /reminders/morning` |
 | Listas | `GET/POST /lists` · `GET/PUT/DELETE /lists/{id}` · `POST /lists/{id}/items` · `PATCH/DELETE /lists/items/{id}` · `POST /lists/{id}/uncheck-all` · `POST /lists/{id}/clear-checked` · `POST /lists/{id}/members` · `DELETE /lists/{id}/members/{usuario}` |
 | Plantillas de proyecto | `GET/POST /project-templates` · `PUT/DELETE /project-templates/{id}` · `POST /project-templates/from-project/{id}` · `POST /project-templates/apply` |
 | Diario | `GET /mood` · `PUT/DELETE /mood/{día}` · `GET /mood/insights` |
+| Gastos | `GET /expenses?month=AAAA-MM` · `POST /expenses` · `PUT/DELETE /expenses/{id}` · `GET/POST /expenses/recurring` · `PUT/DELETE /expenses/recurring/{id}` · `POST /expenses/categories` · `PUT/DELETE /expenses/categories/{id}` |
+| Informe de tiempo | `GET /time/report?start=&end=&project_id=&tag=` · `GET /time/report.csv` (mismos filtros) · `POST /time/entries` · `PUT/DELETE /time/entries/{id}` |
+| Contactos | `GET/POST /contacts` · `GET/PUT/DELETE /contacts/{id}` · `GET /contacts/birthdays?start=&end=` · `POST /contacts/import` · `POST /contacts/{id}/gifts` · `PUT/DELETE /contacts/gifts/{id}` · `POST /contacts/{id}/talks` · `DELETE /contacts/talks/{id}` |
 | Objetivos | `GET/POST /goals` · `GET/PUT/DELETE /goals/{id}` · `POST /goals/{id}/complete` · `POST /goals/{id}/reopen` · `POST /goals/{id}/milestones` · `PUT/DELETE /goals/milestones/{id}` · `POST /goals/{id}/links` · `DELETE /goals/{id}/links/{kind}/{ref_id}` · `GET /goals/for/{kind}/{ref_id}` |
 | Misiones y recompensas | `GET /game/wallet` · `POST /game/freezes/buy` · `GET /game/missions` · `POST /game/missions/{key}/claim` · `GET/POST /game/rewards` · `PUT/DELETE /game/rewards/{id}` · `POST /game/rewards/{id}/redeem` · `GET /game/coins/history` · `DELETE /game/coins/{id}` |
 | Papelera | `GET/DELETE /trash` · `POST /trash/{note\|task}/{id}/restore` · `DELETE /trash/{note\|task}/{id}` |

@@ -72,6 +72,8 @@ class UserUpdate(BaseModel):
     mood_reminder_hour: Optional[int] = Field(None, ge=12, le=23)
     morning_summary: Optional[bool] = None
     morning_summary_hour: Optional[int] = Field(None, ge=5, le=12)
+    currency: Optional[str] = Field(None, pattern=r"^[A-Z]{3}$")
+    monthly_budget_cents: Optional[int] = Field(None, ge=1, le=1_000_000_000)
 
     @field_validator("timezone")
     @classmethod
@@ -111,9 +113,14 @@ class UserOut(ORM):
     mood_reminder_hour: int = 21
     morning_summary: bool = False
     morning_summary_hour: int = 8
+    currency: str = "EUR"
+    monthly_budget_cents: Optional[int] = None
     created_at: datetime
     last_login: Optional[datetime] = None
     has_password: bool = True
+    skin: Optional[str] = None
+    emblem: Optional[str] = None
+    frame: Optional[str] = None
     google_linked: bool = False
 
 
@@ -121,6 +128,11 @@ class Token(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+
+
+class MfaRequired(BaseModel):
+    """La contraseña es correcta, pero falta el código: se canjea en /auth/login/2fa."""
+    mfa_token: str
 
 
 class AuthProviders(BaseModel):
@@ -193,6 +205,8 @@ class MemberOut(BaseModel):
     username: str
     name: str
     role: Literal["owner", "editor", "viewer"]
+    emblem: Optional[str] = None
+    frame: Optional[str] = None
 
 
 # ---------- Tareas ----------
@@ -214,6 +228,8 @@ class TaskCreate(BaseModel):
     recurrence: Recurrence = "none"
     reminder_minutes: Optional[int] = Field(None, ge=0, le=40320)
     assignee_id: Optional[int] = None
+    start_date: Optional[date] = None
+    blocked_by: List[int] = Field([], max_length=50)
 
 
 class TaskUpdate(BaseModel):
@@ -234,11 +250,16 @@ class TaskUpdate(BaseModel):
     reminder_minutes: Optional[int] = Field(None, ge=0, le=40320)
     assignee_id: Optional[int] = None
     time_spent_seconds: Optional[int] = Field(None, ge=0, le=36_000_000)  # corrección manual del tiempo
+    start_date: Optional[date] = None  # si solo cambia due_date, el inicio se mueve con él
+    blocked_by: Optional[List[int]] = Field(None, max_length=50)  # sustituye la lista entera
+    check_blocked: bool = False  # al completar: responder 409 si espera a otras tareas, en vez de completarla
+    done_at: Optional[datetime] = None  # con status=completed: cuándo se completó de verdad (marcada sin conexión)
 
 
 class TaskMove(BaseModel):
     status: Status
     position: int = Field(ge=0)
+    check_blocked: bool = False
 
 
 class SubtaskOut(ORM):
@@ -277,6 +298,10 @@ class TaskOut(ORM):
     created_at: datetime
     updated_at: datetime
     subtasks: List[SubtaskOut] = []
+    start_date: Optional[date] = None
+    blocked_by: List[SubtaskOut] = []  # tareas a las que espera (también las ya hechas)
+    blocks: List[SubtaskOut] = []
+    unblocked: List[str] = []  # al completarla: títulos de las que ya se pueden empezar
 
     _tags = field_validator("tags", mode="before")(_split)
 
@@ -440,7 +465,7 @@ class ChecklistConvert(BaseModel):
 
 
 class SearchResult(BaseModel):
-    kind: Literal["note", "task", "project"]
+    kind: Literal["note", "task", "project", "contact"]
     id: int
     title: str
     snippet: Optional[str] = None
@@ -455,12 +480,13 @@ class ImportResult(BaseModel):
 
 # ---------- Recordatorios ----------
 class ReminderOut(Out):
-    kind: Literal["reminder", "assigned", "habit", "mood", "morning"] = "reminder"
+    kind: Literal["reminder", "assigned", "habit", "mood", "morning", "expense", "birthday", "contact"] = "reminder"
     task_id: int
     title: str
     due_date: Optional[datetime] = None
     all_day: bool = True
     by: Optional[str] = None  # quién asignó la tarea; en el resumen de la mañana, la página a abrir
+    push: Optional[dict] = None  # la misma notificación con botones que llegaría por push, para mostrarla con la app abierta
 
 
 # ---------- Papelera ----------
@@ -578,11 +604,13 @@ class HabitDayItem(HabitOut):
 class HabitCheckIn(BaseModel):
     day: date
     checked: bool
+    at: Optional[datetime] = None  # cuándo se marcó de verdad (sin conexión)
 
 
 class HabitCountIn(BaseModel):
     day: date
     count: int = Field(ge=0, le=100_000)
+    at: Optional[datetime] = None
 
 
 class HabitCheckResult(BaseModel):

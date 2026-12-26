@@ -9,9 +9,12 @@ from .. import schemas
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Comment, Note, Priority, Status, Task, User
-from ..services import access, game, mailer
+from ..services import access, dependencies, game, mailer, timelog
 from ..services import google_calendar as gcal
+from ..services.clock import marked_at
 from ..services.recurrence import spawn_next
+from ..services.reminders import user_tz
+from ..services.expenses import local_today
 
 router = APIRouter()
 
@@ -27,6 +30,9 @@ def _out(db: Session, user: User, task: Task, roles: Optional[Dict[int, str]] = 
     o.owner_name = display_name(task.owner)
     o.assignee_name = display_name(task.assignee) or None
     o.can_edit = access.can_edit(db, user, task, roles)
+    if task.project_id is not None:  # las dependencias solo existen dentro de un proyecto
+        o.blocked_by = [schemas.SubtaskOut.model_validate(t) for t in dependencies.live(task.blockers, task.project_id)]
+        o.blocks = [schemas.SubtaskOut.model_validate(t) for t in dependencies.live(task.dependents, task.project_id)]
     if task.note_id and task.note and task.note.owner_id == user.id and task.note.deleted_at is None:
         o.note_title = task.note.title
     else:
@@ -70,6 +76,31 @@ def _check_assignee(db: Session, user: User, project_id: Optional[int], assignee
         raise HTTPException(400, "Solo puedes asignar la tarea a alguien con acceso al proyecto")
 
 
+def _check_blocked(task: Task) -> None:
+    """La app pregunta antes de completar una tarea que espera a otras; se puede completar igualmente."""
+    if waiting := dependencies.open_blockers(task):
+        raise HTTPException(409, {"code": "blocked", "message": "Esta tarea espera a otras", "blockers": [b.title for b in waiting]})
+
+
+def _check_start(user: User, task: Task) -> None:
+    if task.start_date is None:
+        return
+    end = dependencies.task_day(task, user_tz(user))
+    if end is None:
+        task.start_date = None  # sin fecha de fin no hay nada que empezar a contar
+    elif task.start_date > end:
+        raise HTTPException(400, "La tarea no puede empezar después de su fecha de fin")
+    elif task.start_date == end:
+        task.start_date = None
+
+
+def _done_out(db: Session, user: User, task: Task) -> schemas.TaskOut:
+    o = _out(db, user, task)
+    if task.project_id is not None:
+        o.unblocked = [t.title for t in dependencies.freed_by(task)]
+    return o
+
+
 def _tags(tags: List[str]) -> str:
     clean, seen = [], set()
     for t in tags:
@@ -80,20 +111,31 @@ def _tags(tags: List[str]) -> str:
     return ",".join(clean)[:500]
 
 
-def _after_complete(db: Session, task: Task) -> None:
+def _after_complete(db: Session, task: Task) -> Optional[Task]:
     """Si es recurrente, crea la siguiente ocurrencia y la envía al calendario."""
     nxt = spawn_next(db, task)
     if nxt:
         gcal.auto_sync(db, nxt.owner, nxt)
+    return nxt
 
 
-def _apply_status(task: Task, status: Status) -> None:
+def set_status(db: Session, user: User, task: Task, status: Status) -> Optional[Task]:
+    """Cambia solo el estado, con todo lo que conlleva. Devuelve la siguiente repetición si se ha creado."""
+    if task.status == status:
+        return None
+    _apply_status(db, user, task, status)
+    db.commit()
+    db.refresh(task)
+    gcal.auto_sync(db, task.owner, task)
+    game.on_task_status(db, user, task)
+    return _after_complete(db, task)
+
+
+def _apply_status(db: Session, user: User, task: Task, status: Status, done_at: Optional[datetime] = None) -> None:
     if status == Status.COMPLETED and task.status != Status.COMPLETED:
-        task.completed_at = datetime.now(timezone.utc)
-        if task.timer_started_at:  # una tarea terminada no sigue contando tiempo
-            started = task.timer_started_at if task.timer_started_at.tzinfo else task.timer_started_at.replace(tzinfo=timezone.utc)
-            task.time_spent_seconds = (task.time_spent_seconds or 0) + max(0, int((task.completed_at - started).total_seconds()))
-            task.timer_started_at = None
+        task.completed_at = marked_at(done_at)
+        task.snoozed_until = None
+        timelog.stop_timer(db, user, task, task.completed_at)  # una tarea terminada no sigue contando tiempo
     elif status != Status.COMPLETED:
         task.completed_at = None
     task.status = status
@@ -133,7 +175,8 @@ def list_tasks(
 ):
     """Tareas de primer nivel visibles: las propias y las de los proyectos compartidos (subtareas anidadas)."""
     roles = access.project_roles(db, user)
-    query = db.query(Task).options(selectinload(Task.subtasks), selectinload(Task.owner), selectinload(Task.assignee)).filter(
+    query = db.query(Task).options(selectinload(Task.subtasks), selectinload(Task.owner), selectinload(Task.assignee),
+                                   selectinload(Task.blockers), selectinload(Task.dependents)).filter(
         access.visible_tasks(db, user, roles), Task.parent_task_id.is_(None), Task.deleted_at.is_(None)
     )
     if status:
@@ -178,9 +221,12 @@ def create_task(data: schemas.TaskCreate, user: User = Depends(get_current_user)
     _check_note(db, user, data.note_id)
     _check_assignee(db, user, project_id, data.assignee_id)
 
-    values = data.model_dump(exclude={"tags", "status", "project_id"})
+    values = data.model_dump(exclude={"tags", "status", "project_id", "blocked_by"})
     task = Task(**values, project_id=project_id, tags=_tags(data.tags), user_id=user.id, status=Status.TODO)
-    _apply_status(task, data.status)
+    _check_start(user, task)
+    if data.blocked_by:
+        dependencies.set_blockers(db, task, data.blocked_by)
+    _apply_status(db, user, task, data.status)
     # Las nuevas van al principio de su columna
     first = db.query(Task.position).filter(Task.user_id == user.id, Task.status == data.status).order_by(Task.position).first()
     task.position = (first[0] - 1) if first else 0
@@ -208,6 +254,9 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
     reminder_minutes o assignee_id los vacía."""
     task = _get(db, user, task_id, write=True)
     values = data.model_dump(exclude_unset=True)
+    done_at = values.pop("done_at", None)
+    check_blocked, blocked_by = values.pop("check_blocked", False), values.pop("blocked_by", None)
+    was_done, old_day = task.status == Status.COMPLETED, dependencies.task_day(task, user_tz(user))
     if "project_id" in values and values["project_id"] != task.project_id:
         if task.parent_task_id is not None:
             raise HTTPException(400, "Una subtarea no puede cambiar de proyecto")
@@ -221,7 +270,7 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
     ):
         values["assignee_id"] = None  # el responsable no tiene acceso al nuevo proyecto
 
-    nullable = {"due_date", "project_id", "note_id", "description", "estimated_minutes", "reminder_minutes", "assignee_id"}
+    nullable = {"due_date", "project_id", "note_id", "description", "estimated_minutes", "reminder_minutes", "assignee_id", "start_date"}
     changed = set()
     for k, v in values.items():
         if v is None and k not in nullable:
@@ -229,16 +278,28 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
         if k == "status":
             if v != task.status:
                 changed.add(k)
-            _apply_status(task, v)
+            _apply_status(db, user, task, v, done_at)
             continue
         if k == "tags":
             v = _tags(v)
+        if k == "time_spent_seconds":
+            timelog.correct(db, user, task, v, local_today(user))
         if getattr(task, k) != v:
             changed.add(k)
         setattr(task, k, v)
+    if "project_id" in changed:
+        dependencies.clear(task)
+    if blocked_by is not None:
+        dependencies.set_blockers(db, task, blocked_by)
+    if "due_date" in changed and "start_date" not in values and task.start_date and task.due_date and old_day:
+        task.start_date += dependencies.task_day(task, user_tz(user)) - old_day  # mover la tarea conserva su duración
+    if changed & {"due_date", "all_day", "start_date"}:
+        _check_start(user, task)
+    if check_blocked and not was_done and task.status == Status.COMPLETED:
+        _check_blocked(task)
     if changed & {"due_date", "all_day", "reminder_minutes", "assignee_id"}:
         # Cambió cuándo o a quién toca avisar: el recordatorio vuelve a estar pendiente
-        task.reminder_sent_at = task.reminder_emailed_at = None
+        task.reminder_sent_at = task.reminder_emailed_at = task.snoozed_until = None
     db.commit()
     db.refresh(task)
     if "assignee_id" in changed:
@@ -248,6 +309,8 @@ def update_task(task_id: int, data: schemas.TaskUpdate, user: User = Depends(get
     if "status" in changed:
         game.on_task_status(db, user, task)  # experiencia para quien la completa (o se retira si se reabre)
         _after_complete(db, task)
+        if task.status == Status.COMPLETED:
+            return _done_out(db, user, task)
     return _out(db, user, task)
 
 
@@ -256,7 +319,9 @@ def move_task(task_id: int, data: schemas.TaskMove, user: User = Depends(get_cur
     """Mueve una tarea a una columna/posición del tablero y renumera esa columna."""
     task = _get(db, user, task_id, write=True)
     was_done = task.status == Status.COMPLETED
-    _apply_status(task, data.status)
+    if data.check_blocked and not was_done and data.status == Status.COMPLETED:
+        _check_blocked(task)
+    _apply_status(db, user, task, data.status)
     column = db.query(Task).filter(
         access.visible_tasks(db, user), Task.parent_task_id.is_(None), Task.deleted_at.is_(None),
         Task.status == data.status, Task.id != task.id,
@@ -272,14 +337,9 @@ def move_task(task_id: int, data: schemas.TaskMove, user: User = Depends(get_cur
         game.on_task_status(db, user, task)
     if not was_done:
         _after_complete(db, task)
+        if task.status == Status.COMPLETED:
+            return _done_out(db, user, task)
     return _out(db, user, task)
-
-
-def _stop_timer(task: Task, now: datetime) -> None:
-    if task.timer_started_at:
-        started = task.timer_started_at if task.timer_started_at.tzinfo else task.timer_started_at.replace(tzinfo=timezone.utc)
-        task.time_spent_seconds += max(0, int((now - started).total_seconds()))
-        task.timer_started_at = None
 
 
 @router.post("/{task_id}/timer/start", response_model=schemas.TaskOut)
@@ -287,12 +347,13 @@ def start_timer(task_id: int, user: User = Depends(get_current_user), db: Sessio
     """Arranca el cronómetro de la tarea. Solo hay uno en marcha por persona: el anterior se detiene."""
     task = _get(db, user, task_id, write=True)
     now = datetime.now(timezone.utc)
-    running = db.query(Task).filter(Task.timer_started_at.isnot(None), access.responsible(user), Task.id != task.id).all()
+    mine = or_(Task.timer_user_id == user.id, Task.timer_user_id.is_(None) & access.responsible(user))
+    running = db.query(Task).filter(Task.timer_started_at.isnot(None), mine, Task.id != task.id).all()
     for other in running:
         if access.can_edit(db, user, other):
-            _stop_timer(other, now)
+            timelog.stop_timer(db, user, other, now)
     if not task.timer_started_at:
-        task.timer_started_at = now
+        task.timer_started_at, task.timer_user_id = now, user.id
     db.commit()
     db.refresh(task)
     return _out(db, user, task)
@@ -301,7 +362,7 @@ def start_timer(task_id: int, user: User = Depends(get_current_user), db: Sessio
 @router.post("/{task_id}/timer/stop", response_model=schemas.TaskOut)
 def stop_timer(task_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     task = _get(db, user, task_id, write=True)
-    _stop_timer(task, datetime.now(timezone.utc))
+    timelog.stop_timer(db, user, task, datetime.now(timezone.utc))
     db.commit()
     db.refresh(task)
     return _out(db, user, task)
@@ -317,6 +378,7 @@ def delete_task(task_id: int, user: User = Depends(get_current_user), db: Sessio
         return
     owner, event_ids = task.owner, [task.google_event_id] if task.google_event_id else []
     now = datetime.now(timezone.utc)
+    timelog.stop_timer(db, user, task, now)
     task.deleted_at, task.google_event_id = now, None
     for s in task.subtasks:
         s.deleted_at = now

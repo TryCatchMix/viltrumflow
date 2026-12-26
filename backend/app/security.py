@@ -84,6 +84,23 @@ def user_from_token(db, token: str, expected_type: str):
     return user
 
 
+def spend_token(db, payload: dict) -> bool:
+    """Gasta un token de un solo uso (claim `jti`). False si ya se había usado, también desde otro dispositivo."""
+    from sqlalchemy.exc import IntegrityError
+
+    from .models import UsedToken
+
+    now = datetime.now(timezone.utc)
+    db.query(UsedToken).filter(UsedToken.expires_at < now).delete()
+    db.add(UsedToken(jti=payload["jti"], expires_at=datetime.fromtimestamp(payload["exp"], timezone.utc)))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
+    return True
+
+
 # --- Cifrado de tokens de terceros (Google) en reposo ---
 
 def _fernet() -> Fernet:

@@ -1,14 +1,17 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
 import { ApiService } from './api.service';
-import { Outbox } from './outbox';
+import { Outbox, itemKey } from './outbox';
 import { ToastService } from './toast.service';
-import { isOffline } from './util';
+import { isOffline, today } from './util';
 
 export interface Draft { title: string; content: string; base: string; }
 const KEY = 'vf-note-drafts';
+const RETRY_MS = 30_000;
+/** El aviso de «vuelve a haber red» llega algo antes de que funcione: los primeros reintentos van seguidos. */
+const QUICK_RETRIES_MS = [1500, 3000, 6000, 12_000];
 
 /**
  * Notas escritas sin conexión: se guardan en este dispositivo y se envían al volver la red.
@@ -31,8 +34,20 @@ export class OfflineService {
   readonly pending = computed(() => this.drafts() + this.outbox.count());
 
   constructor() {
-    addEventListener('online', () => { this.online.set(true); this.sync(); });
+    addEventListener('online', () => { this.online.set(true); this.attempt = 0; this.retry(); });
     addEventListener('offline', () => this.online.set(false));
+    // Con mala cobertura el navegador no avisa de que vuelve a haber red: se reintenta cada poco y al volver a la app
+    setInterval(() => this.retry(), RETRY_MS);
+    document.addEventListener('visibilitychange', () => { this.attempt = 0; this.retry(); });
+  }
+
+  /** Toca volver a intentar los envíos; el editor se encarga de los de la nota que tiene abierta. */
+  readonly resume = new Subject<void>();
+  private attempt = 0;
+  private retry() {
+    if (!this.pending() || !navigator.onLine || document.visibilityState !== 'visible') return;
+    this.resume.next();
+    this.sync();
   }
 
   private read(): Record<string, Draft> {
@@ -63,6 +78,8 @@ export class OfflineService {
     this.syncing = true;
     this.running = this.pass();
     await this.running;
+    if (!this.pending()) this.attempt = 0;
+    else if (this.attempt < QUICK_RETRIES_MS.length) setTimeout(() => this.retry(), QUICK_RETRIES_MS[this.attempt++]);
   }
 
   private again = false;
@@ -71,7 +88,7 @@ export class OfflineService {
   private async pass(): Promise<void> {
     let done = 0, copies = 0;
     try {
-      done += await this.sendOutbox();
+      done += await this.sendOutbox() + await this.sendMarks();
       for (const [key, draft] of Object.entries(this.read())) {
         const id = Number(key);
         if (id === this.activeId) continue;
@@ -119,7 +136,7 @@ export class OfflineService {
       try {
         await firstValueFrom(this.api.postTask(t.data)).catch(e => {
           // El proyecto o el responsable pudieron dejar de ser válidos mientras tanto: se guarda sin ellos
-          if (e instanceof HttpErrorResponse && [400, 403].includes(e.status)) return firstValueFrom(this.api.postTask({ ...t.data, project_id: null, assignee_id: null }));
+          if (e instanceof HttpErrorResponse && [400, 403].includes(e.status)) return firstValueFrom(this.api.postTask({ ...t.data, project_id: null, assignee_id: null, blocked_by: [] }));
           throw e;
         });
         this.outbox.removeTask(t.id);
@@ -130,8 +147,75 @@ export class OfflineService {
         this.toast.error(e, `No se pudo guardar la tarea «${t.data.title}»`);
       }
     }
+    let paid = 0;
+    for (const x of [...this.outbox.expenses()].reverse()) {
+      try {
+        await firstValueFrom(this.api.sendExpense(x.data)).catch(e => {
+          // 400: la categoría se borró mientras tanto; el gasto no se pierde por eso
+          if (e instanceof HttpErrorResponse && e.status === 400 && x.data.category_id) return firstValueFrom(this.api.sendExpense({ ...x.data, category_id: null }));
+          throw e;
+        });
+        paid++;
+      } catch (e) {
+        if (this.retryLater(e)) break;
+        this.toast.error(e, `No se pudo guardar el gasto${x.data.note ? ' «' + x.data.note + '»' : ''}`);
+      }
+      this.outbox.removeExpense(x.id);
+    }
+    if (paid) this.api.expensesChanged.next();
     if (sent) { this.api.tasksChanged.next(); this.api.notesChanged.next(); }
+    sent += paid;
     return sent;
+  }
+
+  /** Envía lo añadido a listas y lo marcado sin conexión. */
+  private async sendMarks(): Promise<number> {
+    let sent = 0;
+    const lists = new Set(this.outbox.items().map(i => i.list));
+    for (const list of lists) {
+      const items = this.outbox.items().filter(i => i.list === list).reverse();  // en el orden en que se añadieron
+      try {
+        const saved = await firstValueFrom(this.api.sendListItems(list, items.map(i => i.text).join('\n')));
+        // Lo que ya se marcó antes de enviarse pasa a ser una marca normal sobre el elemento definitivo
+        for (const i of this.outbox.items().filter(x => x.checked && items.some(y => y.id === x.id))) {
+          const real = saved.items.find(x => itemKey(x.text) === itemKey(i.text));
+          if (real) this.outbox.mark({ kind: 'item', id: real.id, list, checked: true });
+        }
+        sent += items.length;
+      } catch (e) {
+        if (this.retryLater(e)) return sent;
+        this.toast.error(e, 'No se pudo añadir a la lista lo apuntado sin conexión');
+      }
+      this.outbox.removeItems(items.map(i => i.id));
+    }
+    for (const p of [...this.outbox.marks()].sort((a, b) => a.seq - b.seq)) {
+      try {
+        await firstValueFrom(this.api.sendMark(p.mark, p.at));
+        sent++;
+      } catch (e) {
+        if (this.retryLater(e)) break;
+        // 404: ya no existe (se eliminó en otro sitio) y no queda nada que marcar
+        if (!(e instanceof HttpErrorResponse && e.status === 404)) this.toast.error(e, 'No se pudo guardar algo marcado sin conexión');
+      }
+      this.outbox.unmark(p.key, p.seq);
+    }
+    if (sent) { this.api.tasksChanged.next(); this.api.xpChanged.next(); this.api.synced.next(); }
+    return sent;
+  }
+  /** Sin red, sesión por renovar o servidor caído: se conserva y se vuelve a intentar. El resto son rechazos definitivos. */
+  private retryLater(e: unknown): boolean {
+    return isOffline(e) || (e instanceof HttpErrorResponse && ([401, 408, 429].includes(e.status) || e.status >= 500));
+  }
+
+  /**
+   * Deja en el dispositivo lo que se suele necesitar fuera de casa —listas, tareas y rutinas de hoy— aunque
+   * no se haya abierto antes. El service worker guarda las respuestas.
+   */
+  async warm(): Promise<void> {
+    if (!navigator.onLine || !navigator.serviceWorker?.controller) return;
+    const get = <T>(o: Observable<T>) => firstValueFrom(o).catch(() => null);
+    await Promise.all([get(this.api.tasks()), get(this.api.tasks({ include_archived: true })), get(this.api.habitsOfDay(today())), get(this.api.dayPlan()), get(this.api.expenses())]);
+    for (const l of ((await get(this.api.lists())) ?? []).slice(0, 12)) await get(this.api.list(l.id));
   }
 
   private async saveCopy(draft: Draft) {

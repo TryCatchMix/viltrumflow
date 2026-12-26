@@ -4,7 +4,10 @@ import { Router } from '@angular/router';
 import { Subject, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { STATUS_LABEL, Status } from '../core/models';
+import { HOME, SECTIONS, SETTINGS, TRASH, fold } from '../core/nav';
+import { formatMoney, parseExpense } from '../core/money';
 import { quickToTask } from '../core/quick-task';
+import { AuthService } from '../core/auth.service';
 import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/toast.service';
 import { today } from '../core/util';
@@ -57,6 +60,7 @@ export class CommandPaletteComponent {
   private theme = inject(ThemeService);
   private dialog = inject(TaskDialogService);
   private toast = inject(ToastService);
+  private auth = inject(AuthService);
   @ViewChild('input') input?: ElementRef<HTMLInputElement>;
 
   open = signal(false);
@@ -69,20 +73,10 @@ export class CommandPaletteComponent {
     { icon: 'note', label: 'Nueva nota', run: () => this.newNote('') },
     { icon: 'calendar', label: 'Abrir nota diaria de hoy', run: () => this.daily() },
     { icon: 'plus', label: 'Nueva tarea', run: () => this.dialog.create() },
-    { icon: 'home', label: 'Ir a Inicio', run: () => this.router.navigate(['/dashboard']) },
-    { icon: 'sun', label: 'Ir a Hoy (rutinas y tareas del día)', run: () => this.router.navigate(['/today']) },
-    { icon: 'target', label: 'Ir a Enfoque (Pomodoro)', run: () => this.router.navigate(['/focus']) },
-    { icon: 'history', label: 'Hacer la revisión semanal', run: () => this.router.navigate(['/review']) },
-    { icon: 'flag', label: 'Ir a Misiones y recompensas', run: () => this.router.navigate(['/missions']) },
-    { icon: 'shield', label: 'Ir a Progreso (nivel y rangos)', run: () => this.router.navigate(['/progress']) },
-    { icon: 'check', label: 'Ir a Tareas', run: () => this.router.navigate(['/tasks']) },
-    { icon: 'board', label: 'Ir a Tablero', run: () => this.router.navigate(['/kanban']) },
-    { icon: 'note', label: 'Ir a Notas', run: () => this.router.navigate(['/notes']) },
-    { icon: 'graph', label: 'Ir a Grafo', run: () => this.router.navigate(['/graph']) },
-    { icon: 'calendar', label: 'Ir a Calendario', run: () => this.router.navigate(['/calendar']) },
-    { icon: 'folder', label: 'Ir a Proyectos', run: () => this.router.navigate(['/projects']) },
-    { icon: 'trash', label: 'Ir a Papelera', run: () => this.router.navigate(['/trash']) },
-    { icon: 'settings', label: 'Ir a Ajustes', run: () => this.router.navigate(['/settings']) },
+    { icon: 'wallet', label: 'Apuntar un gasto', hint: 'o escribe «12,50 café»', run: () => { this.router.navigate(['/expenses'], { queryParams: { new: 1 } }); } },
+    ...[HOME, ...SECTIONS.flatMap(x => x.links), TRASH, SETTINGS].map(l => ({
+      icon: l.icon, label: `Ir a ${l.label}`, hint: l.hint, run: () => { this.router.navigate([l.path]); },
+    })),
     { icon: 'download', label: 'Exportar notas (.zip de Markdown)', run: () => this.router.navigate(['/settings'], { fragment: 'vault' }) },
     { icon: 'upload', label: 'Importar notas (Obsidian / .md)', run: () => this.router.navigate(['/settings'], { fragment: 'vault' }) },
     { icon: 'sun', label: 'Cambiar tema claro/oscuro', run: () => this.theme.toggle() },
@@ -100,14 +94,23 @@ export class CommandPaletteComponent {
           ? { icon: 'note', label: r.title, hint: r.snippet ?? 'Nota', run: () => this.router.navigate(['/notes', r.id]) }
           : r.kind === 'task'
             ? { icon: 'check', label: r.title, hint: STATUS_LABEL[r.snippet as Status] ?? 'Tarea', run: () => this.api.task(r.id).subscribe(t => this.dialog.edit(t)) }
+            : r.kind === 'contact' ? { icon: 'users', label: r.title, hint: r.snippet ?? 'Contacto', run: () => this.router.navigate(['/contacts', r.id]) }
             : { icon: 'folder', label: r.title, hint: 'Proyecto', run: () => this.router.navigate(['/tasks'], { queryParams: { project: r.id } }) });
-        const cmds = this.commands.filter(c => c.label.toLowerCase().includes(q.toLowerCase()));
+        const cmds = this.commands.filter(c => fold(`${c.label} ${c.hint ?? ''}`).includes(fold(q)));
         const exact = results.some(r => r.kind === 'note' && r.title.toLowerCase() === q.toLowerCase());
         const create: Item[] = exact ? [] : [
           { icon: 'plus', label: `Crear nota «${q}»`, run: () => this.newNote(q) },
           { icon: 'plus', label: `Crear tarea «${q}»`, hint: 'admite «mañana 10:00 #etiqueta !alta»', run: () => this.quickTask(q) },
         ];
-        this.set([...found, ...cmds, ...create]);
+        const spent = parseExpense(q);
+        const currency = this.auth.user()?.currency ?? 'EUR';
+        const expense: Item[] = !spent || !(spent.note || /^gasto/i.test(q)) ? [] : [{
+          icon: 'wallet', label: `Apuntar gasto: ${formatMoney(spent.amount_cents, currency)}${spent.note ? ' · ' + spent.note : ''}`, hint: 'hoy',
+          run: () => this.quickExpense(spent),
+        }];
+        // Un importe delante casi siempre es un gasto; detrás («capítulo 3») puede ser cualquier cosa y no va el primero
+        const first = /^(gasto\s|\d)/i.test(q);
+        this.set([...(first ? expense : []), ...found, ...cmds, ...create, ...(first ? [] : expense)]);
       },
     });
   }
@@ -146,6 +149,21 @@ export class CommandPaletteComponent {
         next: t => this.toast.success(`Tarea creada: ${t.title}`), error: e => this.toast.error(e, 'No se pudo crear la tarea'),
       }),
       error: e => this.toast.error(e),
+    });
+  }
+
+  /** La categoría se toma de la última vez que se apuntó ese concepto. */
+  private quickExpense(x: { amount_cents: number; note: string }) {
+    const save = (category_id: number | null, emoji = '') => this.api.createExpense({ ...x, category_id, day: today() }).subscribe({
+      next: e => this.toast.success(`${e.pending ? 'Gasto guardado en este dispositivo' : 'Gasto apuntado'}: ${formatMoney(x.amount_cents, this.auth.user()?.currency)}${x.note ? ' · ' + x.note : ''} ${emoji}`.trim()),
+      error: e => this.toast.error(e, 'No se pudo apuntar el gasto'),
+    });
+    this.api.expenses().subscribe({
+      next: m => {
+        const id = m.known.find(k => fold(k.note) === fold(x.note))?.category_id ?? null;
+        save(id, m.categories.find(c => c.id === id)?.emoji);
+      },
+      error: () => save(null),
     });
   }
 

@@ -3,6 +3,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { SwUpdate } from '@angular/service-worker';
+import { HOME, NavLink, NavSection, SECTIONS, TRASH } from '../core/nav';
 import { NotificationService } from '../core/notification.service';
 import { OfflineService } from '../core/offline.service';
 import { PushService } from '../core/push.service';
@@ -10,16 +11,25 @@ import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/toast.service';
 import { GameService } from '../core/game.service';
 import { PHASE_LABEL, PomodoroService } from '../core/pomodoro.service';
+import { AvatarComponent } from '../shared/avatar.component';
 import { IconComponent } from '../shared/icon.component';
 import { RankInsigniaComponent } from '../shared/rank-insignia.component';
 import { TaskDialogComponent } from '../shared/task-dialog.component';
 import { TaskDialogService } from '../shared/task-dialog.service';
 import { CommandPaletteComponent } from './command-palette.component';
 
+const COLLAPSED_KEY = 'vf-nav-collapsed';
+function readCollapsed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+}
+
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, CommandPaletteComponent, TaskDialogComponent, RankInsigniaComponent],
+  imports: [AvatarComponent, RouterOutlet, RouterLink, RouterLinkActive, IconComponent, CommandPaletteComponent, TaskDialogComponent, RankInsigniaComponent],
   template: `
   <div class="shell" [class.nav-open]="navOpen()">
     <nav class="sidebar" aria-label="Navegación principal">
@@ -28,12 +38,20 @@ import { CommandPaletteComponent } from './command-palette.component';
         <app-icon name="search" [size]="14" /> <span>Buscar…</span> <kbd>{{ mod }}K</kbd>
       </button>
       <div class="links">
-        @for (l of links; track l.path) {
-          <a [routerLink]="l.path" routerLinkActive="active"><app-icon [name]="l.icon" /> {{ l.label }}</a>
-          @if (l.gap) { <hr /> }
+        <a [routerLink]="home.path" routerLinkActive="active"><app-icon [name]="home.icon" /> {{ home.label }}</a>
+        @for (s of sections; track s.id) {
+          <button type="button" class="section" (click)="toggleSection(s.id)" [attr.aria-expanded]="!collapsed().has(s.id)" [attr.aria-controls]="'nav-' + s.id">
+            {{ s.label }}<app-icon [name]="collapsed().has(s.id) ? 'right' : 'down'" [size]="13" />
+          </button>
+          <div class="group" [id]="'nav-' + s.id">
+            @for (l of visible(s); track l.path) {
+              <a [routerLink]="l.path" routerLinkActive="active"><app-icon [name]="l.icon" /> {{ l.label }}</a>
+            }
+          </div>
         }
+        <hr />
+        <a [routerLink]="trash.path" routerLinkActive="active"><app-icon [name]="trash.icon" /> {{ trash.label }}</a>
       </div>
-      <span class="spacer"></span>
       @if (pomodoro.active()) {
         <a class="pomo row" routerLink="/focus" [class.break]="pomodoro.phase() !== 'focus'" [title]="phaseLabel[pomodoro.phase()] + (pomodoro.running() ? '' : ' (en pausa)')">
           <app-icon [name]="pomodoro.running() ? 'target' : 'pause'" /><span class="t">{{ pomodoro.clock() }}</span>
@@ -52,7 +70,7 @@ import { CommandPaletteComponent } from './command-palette.component';
       <button class="btn primary new" (click)="dialog.create()"><app-icon name="plus" /> Nueva tarea</button>
       <div class="user row">
         <a class="row me truncate" routerLink="/settings" title="Ajustes">
-          <span class="avatar">{{ initial() }}</span>
+          <app-avatar [name]="auth.user()?.full_name || auth.user()?.username || '?'" [emblem]="auth.user()?.emblem" [frame]="auth.user()?.frame" [size]="auth.user()?.frame ? 28 : 24" />
           <span class="truncate">{{ auth.user()?.full_name || auth.user()?.username }}</span>
         </a>
         <button class="btn ghost icon sm" (click)="theme.toggle()" [title]="theme.effective() === 'dark' ? 'Tema claro' : 'Tema oscuro'">
@@ -65,7 +83,7 @@ import { CommandPaletteComponent } from './command-palette.component';
     <main>
       @if (!offline.online()) {
         <div class="offline" role="status"><app-icon name="offline" [size]="14" />
-          Sin conexión. Puedes consultar lo que ya habías abierto, escribir notas y crear tareas; se sincronizarán al volver.</div>
+          Sin conexión. Puedes marcar tareas, rutinas y listas, crear tareas, apuntar gastos y escribir notas; se enviará al volver.@if (offline.pending()) { <strong>{{ offline.pending() }} sin enviar</strong> }</div>
       } @else if (offline.pending()) {
         <div class="offline sync" role="status"><app-icon name="sync" [size]="14" /> {{ offline.pending() }} cambio(s) pendientes de sincronizar
           <button class="btn sm" (click)="offline.sync()">Sincronizar</button></div>
@@ -104,8 +122,11 @@ import { CommandPaletteComponent } from './command-palette.component';
     .search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 9px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text-3);
       span { flex: 1; text-align: left; } &:hover { border-color: var(--text-3); } }
     kbd { font: 11px var(--mono); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
-    .links { display: grid; gap: 1px;
-      a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 9px; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 500;
+    .links { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 1px; align-content: start; scrollbar-width: thin; margin: 0 -4px; padding: 0 4px;
+      .group { display: grid; gap: 1px; }
+      .section { display: flex; align-items: center; justify-content: space-between; height: 26px; margin-top: 8px; padding: 0 9px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-3); font-size: 12px; font-weight: 600; cursor: pointer;
+        &:hover { color: var(--text); background: var(--surface-2); } }
+      a { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 9px; border-radius: var(--radius-sm); color: var(--text-2); font-weight: 500;
         &:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
         &.active { background: var(--accent-soft); color: var(--accent-text); } }
       hr { border: none; border-top: 1px solid var(--border); margin: 6px 4px; width: auto; } }
@@ -120,7 +141,6 @@ import { CommandPaletteComponent } from './command-palette.component';
     @keyframes pop { from { transform: scale(.9); opacity: 0; } }
     .user { border-top: 1px solid var(--border); padding-top: 10px; gap: 2px; }
     .me { flex: 1; color: var(--text); font-weight: 500; padding: 2px 4px; border-radius: var(--radius-sm); &:hover { background: var(--surface-2); text-decoration: none; } }
-    .avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-3); display: grid; place-content: center; font-size: 12px; font-weight: 600; flex: none; }
     main { flex: 1; min-width: 0; overflow-y: auto; position: relative; display: flex; flex-direction: column; }
     .offline { display: flex; align-items: center; gap: 8px; padding: 7px 16px; font-size: 13px; background: color-mix(in srgb, var(--warning) 16%, var(--surface)); border-bottom: 1px solid var(--border); flex: none;
       &.sync { background: var(--accent-soft); } }
@@ -156,34 +176,37 @@ export class ShellComponent implements OnInit, OnDestroy {
 
   navOpen = signal(false);
   mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl ';
-  links = [
-    { path: '/dashboard', icon: 'home', label: 'Inicio' },
-    { path: '/today', icon: 'sun', label: 'Hoy' },
-    { path: '/plan', icon: 'pin', label: 'Plan del día' },
-    { path: '/tasks', icon: 'check', label: 'Tareas' },
-    { path: '/lists', icon: 'list', label: 'Listas' },
-    { path: '/kanban', icon: 'board', label: 'Tablero' },
-    { path: '/calendar', icon: 'calendar', label: 'Calendario' },
-    { path: '/projects', icon: 'folder', label: 'Proyectos' },
-    { path: '/goals', icon: 'mountain', label: 'Objetivos' },
-    { path: '/focus', icon: 'target', label: 'Enfoque' },
-    { path: '/journal', icon: 'smile', label: 'Diario' },
-    { path: '/review', icon: 'history', label: 'Revisión semanal' },
-    { path: '/missions', icon: 'flag', label: 'Misiones' },
-    { path: '/progress', icon: 'shield', label: 'Progreso', gap: true },
-    { path: '/notes', icon: 'note', label: 'Notas' },
-    { path: '/graph', icon: 'graph', label: 'Grafo', gap: true },
-    { path: '/trash', icon: 'trash', label: 'Papelera' },
-  ];
-  initial = () => (this.auth.user()?.full_name || this.auth.user()?.username || '?').charAt(0).toUpperCase();
+  home = HOME;
+  trash = TRASH;
+  sections = SECTIONS;
+  /** Secciones plegadas en este dispositivo. */
+  collapsed = signal(new Set<string>(readCollapsed()));
+  private url = signal(this.router.url);
+
+  toggleSection(id: string) {
+    this.collapsed.update(c => {
+      const next = new Set(c);
+      next.has(id) ? next.delete(id) : next.add(id);
+      try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* sin espacio: solo dura esta sesión */ }
+      return next;
+    });
+  }
+  /** Una sección plegada sigue mostrando la pantalla en la que estás, para no perder la referencia. */
+  visible(s: NavSection): NavLink[] {
+    if (!this.collapsed().has(s.id)) return s.links;
+    const path = this.url().split(/[?#]/)[0];
+    return s.links.filter(l => path === l.path || path.startsWith(l.path + '/'));
+  }
 
   // El layout solo se destruye al cerrar sesión: el siguiente usuario no debe heredar nivel ni reloj
-  ngOnDestroy() { this.notifications.stop(); this.game.reset(); this.pomodoro.clear(); }
+  private warmTimer?: ReturnType<typeof setTimeout>;
+  ngOnDestroy() { clearTimeout(this.warmTimer); this.notifications.stop(); this.game.reset(); this.pomodoro.clear(); this.theme.setSkin(null); }
 
   ngOnInit() {
     // Un 401 aquí ya lo gestiona el interceptor (renueva o cierra sesión)
     this.auth.loadUser().subscribe({
       next: u => {
+        this.theme.setSkin(u.skin ?? null);
         // La zona horaria del navegador decide a qué hora local llegan recordatorios y resumen diario
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (tz && tz !== u.timezone) this.auth.updateProfile({ timezone: tz }).subscribe({ error: () => {} });
@@ -195,7 +218,8 @@ export class ShellComponent implements OnInit, OnDestroy {
     this.pomodoro.init();
     this.push.init();
     this.offline.sync();
+    this.warmTimer = setTimeout(() => this.offline.warm(), 6000);  // cuando la pantalla ya ha cargado
     if (this.sw.isEnabled) this.sw.versionUpdates.subscribe(e => { if (e.type === 'VERSION_READY') this.updateReady.set(true); });
-    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => this.navOpen.set(false));
+    this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(() => { this.navOpen.set(false); this.url.set(this.router.url); });
   }
 }

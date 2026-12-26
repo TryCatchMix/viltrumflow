@@ -61,6 +61,20 @@
   --grid: #e8e7e2;
 }
 
+/* Temas de la tienda: solo cambian el acento. Contraste comprobado (≥ 4,5) del texto sobre él y del suyo sobre los fondos */
+:root[data-skin="skin-esmeralda"] { --accent: #3cc592; --accent-text: #57d3a5; --on-accent: #141416; --accent-soft: color-mix(in srgb, #3cc592 16%, transparent); }
+:root[data-theme="light"][data-skin="skin-esmeralda"] { --accent: #0b7a52; --accent-text: #08694a; --on-accent: #fff; --accent-soft: color-mix(in srgb, #0b7a52 10%, transparent); }
+:root[data-skin="skin-oceano"] { --accent: #57a9f2; --accent-text: #7bbcf6; --on-accent: #141416; --accent-soft: color-mix(in srgb, #57a9f2 16%, transparent); }
+:root[data-theme="light"][data-skin="skin-oceano"] { --accent: #1767b5; --accent-text: #125a9f; --on-accent: #fff; --accent-soft: color-mix(in srgb, #1767b5 10%, transparent); }
+:root[data-skin="skin-turquesa"] { --accent: #45c1cc; --accent-text: #69d0d9; --on-accent: #141416; --accent-soft: color-mix(in srgb, #45c1cc 16%, transparent); }
+:root[data-theme="light"][data-skin="skin-turquesa"] { --accent: #0b7480; --accent-text: #09636e; --on-accent: #fff; --accent-soft: color-mix(in srgb, #0b7480 10%, transparent); }
+:root[data-skin="skin-cerezo"] { --accent: #ef7fb8; --accent-text: #f39ac7; --on-accent: #141416; --accent-soft: color-mix(in srgb, #ef7fb8 16%, transparent); }
+:root[data-theme="light"][data-skin="skin-cerezo"] { --accent: #b32d78; --accent-text: #9d2468; --on-accent: #fff; --accent-soft: color-mix(in srgb, #b32d78 10%, transparent); }
+:root[data-skin="skin-cobre"] { --accent: #e8935a; --accent-text: #eea878; --on-accent: #141416; --accent-soft: color-mix(in srgb, #e8935a 16%, transparent); }
+:root[data-theme="light"][data-skin="skin-cobre"] { --accent: #a5501c; --accent-text: #8e4416; --on-accent: #fff; --accent-soft: color-mix(in srgb, #a5501c 10%, transparent); }
+:root[data-skin="skin-grafito"] { --accent: #c6c6d0; --accent-text: #d2d2da; --on-accent: #141416; --accent-soft: color-mix(in srgb, #c6c6d0 16%, transparent); }
+:root[data-theme="light"][data-skin="skin-grafito"] { --accent: #4b4b57; --accent-text: #3f3f4a; --on-accent: #fff; --accent-soft: color-mix(in srgb, #4b4b57 10%, transparent); }
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }  /* que un `display` propio no anule el atributo hidden */
 html, body { height: 100%; }
@@ -108,7 +122,7 @@ button { cursor: pointer; }
 }
 textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
 select.input { padding-right: 4px; }
-label.field { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+label.field, div.field { display: grid; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .muted { color: var(--text-3); }

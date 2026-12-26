@@ -50,6 +50,17 @@
       ]
     },
     {
+      "name": "Apuntar gasto",
+      "short_name": "Gasto",
+      "url": "/expenses?new=1",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Objetivos",
       "short_name": "Objetivos",
       "url": "/goals",

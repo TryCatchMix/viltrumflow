@@ -1,15 +1,20 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, Subject, of } from 'rxjs';
-import { map, tap } from 'rxjs/operators';
-import { Outbox, asNote, asTask } from './outbox';
+import { Observable, Subject, defer, of, throwError, timer } from 'rxjs';
+import { catchError, map, switchMap, tap, timeout } from 'rxjs/operators';
+import { Mark, Outbox, asNote, asTask, markKey } from './outbox';
+import { uid } from './money';
+import { ToastService } from './toast.service';
+import { Cancelled, isOffline, quoteList, waitingFor } from './util';
 import { environment } from '../../environments/environment';
 import {
-  CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
+  ItemKind, Shop, TimeEntryInput, TimeQuery, TimeReport, BirthdayEvent, Contact, ContactDetail, ContactImport, ContactInput, Expense, ExpenseCategory, ExpenseInput, ExpenseMonth, RecurringExpense, RecurringInput, CoinEntry, Missions, RewardItem, Wallet, GameHistory, GameProfile, Goal, GoalDetail, GoalLinkKind, GoalStatus, WeekGoal, MoodEntry, MoodInsights, MoodLog, ProjectTemplate, TemplateTask, DayPlanState, ItemListDetail, ItemListSummary, ReviewToday, WeeklyReview, Habit, HabitDayItem, HabitInput, HabitStats, PomodoroSettings, PomodoroStats,
   CalendarEvent, CalendarInfo, CalendarStatus, ChecklistItem, Mention, NoteVersion, Comment, Graph, ImportResult, Member, Note, NoteSummary, Overview, Project,
   Reminder, Role, SearchResult, TrashItem, Status, TagCount, Task, TaskInput,
 } from './models';
 
+const MARK_TIMEOUT_MS = 8000;
+interface HabitResult { item: HabitDayItem | null; xp_gained: number; }
 type Query = Record<string, string | number | boolean | null | undefined>;
 
 function params(q?: Query): HttpParams {
@@ -24,6 +29,7 @@ function params(q?: Query): HttpParams {
 export class ApiService {
   private http = inject(HttpClient);
   private outbox = inject(Outbox);
+  private toast = inject(ToastService);
   readonly base = `${environment.apiUrl}/api/v1`;
 
   /** Se emite cuando cambian tareas o notas, para que las vistas abiertas se refresquen. */
@@ -32,6 +38,57 @@ export class ApiService {
   /** La experiencia puede haber cambiado (rutina marcada); las tareas avisan por `tasksChanged`. */
   readonly xpChanged = new Subject<void>();
   readonly moodChanged = new Subject<void>();
+  readonly expensesChanged = new Subject<void>();
+  /** Se han enviado cosas marcadas sin conexión: las vistas abiertas deben volver a leer del servidor. */
+  readonly synced = new Subject<void>();
+
+  /**
+   * Marcar algo funciona siempre. Sin red —o con tan mala cobertura que no hay respuesta— queda en el dispositivo
+   * y se envía después; repetir el envío es inocuo porque se manda el estado final, no el cambio.
+   */
+  private mark<T>(m: Mark, request: Observable<T>, local: () => T): Observable<T> {
+    return defer(() => {
+      const at = new Date().toISOString();
+      const keep = () => { this.outbox.mark(m, at); return of(local()); };
+      if (!navigator.onLine) return keep();
+      return request.pipe(
+        timeout(MARK_TIMEOUT_MS),
+        tap(() => this.outbox.unmark(markKey(m))),
+        catchError(e => (isOffline(e) ? keep() : throwError(() => e))),
+      );
+    });
+  }
+  /** Envía una marca guardada, con la hora a la que se hizo. */
+  sendMark(m: Mark, at: string): Observable<unknown> {
+    const o: Observable<unknown> = m.kind === 'task' ? this.http.put(`${this.base}/tasks/${m.id}`, { status: m.status, done_at: at })
+      : m.kind === 'item' ? this.http.patch(`${this.base}/lists/items/${m.id}`, { checked: m.checked })
+      : m.count !== undefined ? this.http.put(`${this.base}/habits/${m.id}/count`, { day: m.day, count: m.count, at })
+      : this.http.put(`${this.base}/habits/${m.id}/check`, { day: m.day, checked: m.checked, at });
+    return o.pipe(timeout(MARK_TIMEOUT_MS * 2));
+  }
+  sendListItems(list: number, text: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${list}/items`, { text }).pipe(timeout(MARK_TIMEOUT_MS * 2)); }
+
+  /** Lo que esperaba cada tarea la última vez que se leyeron: sin red no se le puede preguntar al servidor. */
+  private waiting = new Map<number, string[]>();
+  /** Antes de completar una tarea que espera a otras, pregunta. Se puede completar igualmente. */
+  private completing(id: number, send: (check: boolean) => Observable<Task>): Observable<Task> {
+    const ask = (titles: string[]) => confirm(`Esta tarea espera a ${quoteList(titles)}, que aún no ${titles.length > 1 ? 'están terminadas' : 'está terminada'}.\n\n¿Completarla de todas formas?`);
+    const refuse = () => throwError(() => new Cancelled());
+    return defer(() => {
+      const known = navigator.onLine ? undefined : this.waiting.get(id);
+      // El temporizador deja que la pantalla pinte la casilla marcada: así puede desmarcarla si se dice que no
+      if (known?.length) return timer(0).pipe(switchMap(() => (ask(known) ? send(false) : refuse())));
+      return send(true).pipe(catchError(e => {
+        const d = e instanceof HttpErrorResponse && e.status === 409 ? e.error?.detail : null;
+        if (d?.code !== 'blocked') return throwError(() => e);
+        return ask(d.blockers) ? send(false) : refuse();
+      }));
+    }).pipe(tap(t => {
+      this.waiting.delete(id);
+      if (t.unblocked?.length) this.toast.success(`Ya puedes empezar ${quoteList(t.unblocked)}`);
+    }));
+  }
+
   private t = <T>(o: Observable<T>) => o.pipe(tap(() => this.tasksChanged.next()));
   private n = <T>(o: Observable<T>) => o.pipe(tap(() => this.notesChanged.next()));
 
@@ -40,9 +97,11 @@ export class ApiService {
   tasks(q?: Query) {
     return this.http.get<Task[]>(`${this.base}/tasks`, { params: params(q) }).pipe(
       map(list => (q?.['note_id'] || q?.['assigned_to_me'] ? list : [...this.outbox.tasks().map(asTask), ...list])),
+      map(list => list.map(t => this.outbox.overTask(t))),
+      tap(list => { for (const t of list) { const w = waitingFor(t); if (w.length) this.waiting.set(t.id, w); else this.waiting.delete(t.id); } }),
     );
   }
-  task(id: number) { return this.http.get<Task>(`${this.base}/tasks/${id}`); }
+  task(id: number) { return this.http.get<Task>(`${this.base}/tasks/${id}`).pipe(map(t => this.outbox.overTask(t))); }
   createTask(data: TaskInput) {
     // Sin conexión, la tarea se guarda en el dispositivo y se envía al reconectar (las subtareas necesitan a su padre)
     if (!navigator.onLine && !data.parent_task_id) return this.t(of(asTask(this.outbox.addTask(data))));
@@ -52,11 +111,19 @@ export class ApiService {
   postTask(data: TaskInput) { return this.http.post<Task>(`${this.base}/tasks`, data); }
   updateTask(id: number, data: TaskInput) {
     if (id < 0) return this.t(of(asTask(this.outbox.updateTask(id, data)!)));
-    return this.t(this.http.put<Task>(`${this.base}/tasks/${id}`, data));
+    const put = (check: boolean) => this.http.put<Task>(`${this.base}/tasks/${id}`, check ? { ...data, check_blocked: true } : data);
+    // Cambiar solo el estado se puede hacer sin red; editar el resto podría pisar cambios de otra persona
+    if (data.status && Object.keys(data).length === 1) {
+      const send = (check: boolean) => this.mark({ kind: 'task', id, status: data.status! }, put(check), () => ({ id, status: data.status } as Task));
+      return this.t(data.status === 'completed' ? this.completing(id, send) : send(false));
+    }
+    return this.t(data.status === 'completed' ? this.completing(id, put) : put(false));
   }
   moveTask(id: number, status: Status, position: number) {
     if (id < 0) return of(asTask(this.outbox.updateTask(id, { status })!));
-    return this.http.patch<Task>(`${this.base}/tasks/${id}/move`, { status, position });
+    const send = (check: boolean) => this.mark({ kind: 'task', id, status },
+      this.http.patch<Task>(`${this.base}/tasks/${id}/move`, { status, position, ...(check && { check_blocked: true }) }), () => ({ id, status } as Task));
+    return status === 'completed' ? this.completing(id, send) : send(false);
   }
   deleteTask(id: number) {
     if (id < 0) { this.outbox.removeTask(id); return this.t(of(undefined as void)); }
@@ -72,6 +139,9 @@ export class ApiService {
   updateProject(id: number, data: Partial<Project>) { return this.http.put<Project>(`${this.base}/projects/${id}`, data); }
   deleteProject(id: number) { return this.http.delete<void>(`${this.base}/projects/${id}`); }
 
+  project(id: number) { return this.http.get<Project>(`${this.base}/projects/${id}`); }
+  /** Retrasa lo justo las tareas que empiezan antes de que acabe la que esperan. */
+  reschedule(projectId: number) { return this.t(this.http.post<{ moved: string[] }>(`${this.base}/projects/${projectId}/reschedule`, {})); }
   members(projectId: number) { return this.http.get<Member[]>(`${this.base}/projects/${projectId}/members`); }
   addMember(projectId: number, identifier: string, role: Role) { return this.http.post<Member[]>(`${this.base}/projects/${projectId}/members`, { identifier, role }); }
   updateMember(projectId: number, userId: number, role: Role) { return this.http.put<Member[]>(`${this.base}/projects/${projectId}/members/${userId}`, { role }); }
@@ -149,15 +219,18 @@ export class ApiService {
 
   // Rutinas
   habits(includeArchived = false) { return this.http.get<Habit[]>(`${this.base}/habits`, { params: params({ include_archived: includeArchived }) }); }
-  habitsOfDay(day: string) { return this.http.get<HabitDayItem[]>(`${this.base}/habits/day`, { params: params({ day }) }); }
+  habitsOfDay(day: string) { return this.http.get<HabitDayItem[]>(`${this.base}/habits/day`, { params: params({ day }) }).pipe(map(l => this.outbox.overHabits(day, l))); }
   createHabit(data: HabitInput) { return this.http.post<Habit>(`${this.base}/habits`, data); }
   updateHabit(id: number, data: HabitInput) { return this.http.put<Habit>(`${this.base}/habits/${id}`, data); }
   deleteHabit(id: number) { return this.http.delete<void>(`${this.base}/habits/${id}`); }
+  /** `item` es null si se ha quedado en el dispositivo a la espera de red. */
   checkHabit(id: number, day: string, checked: boolean) {
-    return this.http.put<{ item: HabitDayItem; xp_gained: number }>(`${this.base}/habits/${id}/check`, { day, checked }).pipe(tap(() => this.xpChanged.next()));
+    return this.mark<HabitResult>({ kind: 'habit', id, day, checked }, this.http.put<HabitResult>(`${this.base}/habits/${id}/check`, { day, checked }), () => ({ item: null, xp_gained: 0 }))
+      .pipe(tap(() => this.xpChanged.next()));
   }
   habitCount(id: number, day: string, count: number) {
-    return this.http.put<{ item: HabitDayItem; xp_gained: number }>(`${this.base}/habits/${id}/count`, { day, count }).pipe(tap(() => this.xpChanged.next()));
+    return this.mark<HabitResult>({ kind: 'habit', id, day, count }, this.http.put<HabitResult>(`${this.base}/habits/${id}/count`, { day, count }), () => ({ item: null, xp_gained: 0 }))
+      .pipe(tap(() => this.xpChanged.next()));
   }
   habitStats(days: number) { return this.http.get<HabitStats>(`${this.base}/habits/stats`, { params: params({ days }) }); }
 
@@ -185,21 +258,32 @@ export class ApiService {
   }
 
   // Listas reutilizables
-  lists() { return this.http.get<ItemListSummary[]>(`${this.base}/lists`); }
-  list(id: number) { return this.http.get<ItemListDetail>(`${this.base}/lists/${id}`); }
+  lists() { return this.http.get<ItemListSummary[]>(`${this.base}/lists`).pipe(map(l => this.outbox.overSummaries(l))); }
+  list(id: number) { return this.http.get<ItemListDetail>(`${this.base}/lists/${id}`).pipe(map(l => this.outbox.overList(l))); }
   createList(data: { name: string; emoji?: string; color?: string; items?: string[] }) { return this.http.post<ItemListDetail>(`${this.base}/lists`, data); }
   updateList(id: number, data: { name?: string; emoji?: string; color?: string }) { return this.http.put<ItemListDetail>(`${this.base}/lists/${id}`, data); }
   deleteList(id: number) { return this.http.delete<void>(`${this.base}/lists/${id}`); }
-  addListItems(id: number, text: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/items`, { text }); }
-  updateListItem(itemId: number, data: { text?: string; checked?: boolean }) { return this.http.patch<ItemListDetail>(`${this.base}/lists/items/${itemId}`, data); }
-  forgetListItem(itemId: number) { return this.http.delete<ItemListDetail>(`${this.base}/lists/items/${itemId}`); }
+  addListItems(l: ItemListDetail, text: string): Observable<ItemListDetail> {
+    const keep = () => { this.outbox.addItems(l.id, text); return of(this.outbox.overList(l)); };
+    if (!navigator.onLine) return keep();
+    return this.sendListItems(l.id, text).pipe(map(d => this.outbox.overList(d)), catchError(e => (isOffline(e) ? keep() : throwError(() => e))));
+  }
+  checkListItem(l: ItemListDetail, itemId: number, checked: boolean): Observable<ItemListDetail> {
+    if (itemId < 0) { this.outbox.setItem(itemId, checked); return of(this.outbox.overList(l)); }
+    return this.mark({ kind: 'item', id: itemId, list: l.id, checked }, this.http.patch<ItemListDetail>(`${this.base}/lists/items/${itemId}`, { checked }), () => l)
+      .pipe(map(d => this.outbox.overList(d)));
+  }
+  forgetListItem(l: ItemListDetail, itemId: number): Observable<ItemListDetail> {
+    if (itemId < 0) { this.outbox.removeItems([itemId]); return of(this.outbox.overList(l)); }
+    return this.http.delete<ItemListDetail>(`${this.base}/lists/items/${itemId}`).pipe(map(d => this.outbox.overList(d)));
+  }
   uncheckAll(id: number) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/uncheck-all`, null); }
   clearChecked(id: number) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/clear-checked`, null); }
   addListMember(id: number, identifier: string) { return this.http.post<ItemListDetail>(`${this.base}/lists/${id}/members`, { identifier }); }
   removeListMember(id: number, userId: number) { return this.http.delete<void>(`${this.base}/lists/${id}/members/${userId}`); }
 
   // Plan del día (ritual de inicio y cierre)
-  dayPlan(day?: string) { return this.http.get<DayPlanState>(`${this.base}/day-plan`, { params: params({ day }) }); }
+  dayPlan(day?: string) { return this.http.get<DayPlanState>(`${this.base}/day-plan`, { params: params({ day }) }).pipe(map(p => this.outbox.overPlan(p))); }
   saveDayPlan(day: string, data: { priorities: number[]; intention?: string | null }) {
     return this.http.put<DayPlanState>(`${this.base}/day-plan/${day}`, data);
   }
@@ -229,6 +313,57 @@ export class ApiService {
   deleteMood(day: string) { return this.http.delete<void>(`${this.base}/mood/${day}`).pipe(tap(() => this.moodChanged.next())); }
   moodInsights(days = 30) { return this.http.get<MoodInsights>(`${this.base}/mood/insights`, { params: params({ days }) }); }
 
+  // Gastos
+  private e = <T>(o: Observable<T>) => o.pipe(tap(() => this.expensesChanged.next()));
+  expenses(month?: string) { return this.http.get<ExpenseMonth>(`${this.base}/expenses`, { params: params({ month }) }).pipe(map(m => this.outbox.overMonth(m))); }
+  /** Solo lo apuntado en este dispositivo, sobre un mes vacío. */
+  localExpenses(m: ExpenseMonth) { return this.outbox.overMonth(m); }
+  /** Sin red, o sin respuesta, queda en el dispositivo y se envía después. */
+  createExpense(input: ExpenseInput): Observable<Expense> {
+    const data = { ...input, uid: uid() };
+    const keep = () => of(this.outbox.addExpense(data));
+    if (!navigator.onLine) return this.e(keep());
+    return this.e(this.sendExpense(data).pipe(catchError(err => (isOffline(err) ? keep() : throwError(() => err)))));
+  }
+  sendExpense(data: ExpenseInput & { uid: string }) { return this.http.post<Expense>(`${this.base}/expenses`, data).pipe(timeout(MARK_TIMEOUT_MS)); }
+  updateExpense(id: number, data: Partial<ExpenseInput>): Observable<Expense> {
+    if (id < 0) return this.e(of(this.outbox.updateExpense(id, data)!));
+    return this.e(this.http.put<Expense>(`${this.base}/expenses/${id}`, data));
+  }
+  deleteExpense(id: number) {
+    if (id < 0) { this.outbox.removeExpense(id); return this.e(of(undefined as void)); }
+    return this.e(this.http.delete<void>(`${this.base}/expenses/${id}`));
+  }
+  recurringExpenses() { return this.http.get<{ items: RecurringExpense[]; monthly_cents: number; yearly_cents: number }>(`${this.base}/expenses/recurring`); }
+  createRecurring(data: RecurringInput) { return this.e(this.http.post<RecurringExpense>(`${this.base}/expenses/recurring`, data)); }
+  updateRecurring(id: number, data: RecurringInput) { return this.e(this.http.put<RecurringExpense>(`${this.base}/expenses/recurring/${id}`, data)); }
+  deleteRecurring(id: number) { return this.e(this.http.delete<void>(`${this.base}/expenses/recurring/${id}`)); }
+  createExpenseCategory(data: { name: string; emoji: string }) { return this.e(this.http.post<ExpenseCategory>(`${this.base}/expenses/categories`, data)); }
+  updateExpenseCategory(id: number, data: { name: string; emoji: string }) { return this.e(this.http.put<ExpenseCategory>(`${this.base}/expenses/categories/${id}`, data)); }
+  deleteExpenseCategory(id: number) { return this.e(this.http.delete<void>(`${this.base}/expenses/categories/${id}`)); }
+
+  // Informe de tiempo
+  timeReport(q: TimeQuery) { return this.http.get<TimeReport>(`${this.base}/time/report`, { params: params({ ...q }) }); }
+  timeCsv(q: TimeQuery) { return this.http.get(`${this.base}/time/report.csv`, { params: params({ ...q }), responseType: 'blob' }); }
+  saveTimeEntry(data: TimeEntryInput, id?: number) {
+    return this.t(id ? this.http.put<{ id: number }>(`${this.base}/time/entries/${id}`, data) : this.http.post<{ id: number }>(`${this.base}/time/entries`, data));
+  }
+  deleteTimeEntry(id: number) { return this.t(this.http.delete<void>(`${this.base}/time/entries/${id}`)); }
+
+  // Contactos
+  contacts() { return this.http.get<Contact[]>(`${this.base}/contacts`); }
+  contact(id: number) { return this.http.get<ContactDetail>(`${this.base}/contacts/${id}`); }
+  createContact(data: ContactInput) { return this.http.post<ContactDetail>(`${this.base}/contacts`, data); }
+  updateContact(id: number, data: ContactInput) { return this.http.put<ContactDetail>(`${this.base}/contacts/${id}`, data); }
+  deleteContact(id: number) { return this.http.delete<void>(`${this.base}/contacts/${id}`); }
+  importContacts(contacts: ContactImport[]) { return this.http.post<{ created: number; updated: number; skipped: number }>(`${this.base}/contacts/import`, { contacts }); }
+  birthdays(start: string, end: string) { return this.http.get<BirthdayEvent[]>(`${this.base}/contacts/birthdays`, { params: params({ start, end }) }); }
+  addGift(contactId: number, text: string) { return this.http.post<ContactDetail>(`${this.base}/contacts/${contactId}/gifts`, { text }); }
+  giveGift(id: number, given: boolean) { return this.http.put<ContactDetail>(`${this.base}/contacts/gifts/${id}`, { given }); }
+  deleteGift(id: number) { return this.http.delete<ContactDetail>(`${this.base}/contacts/gifts/${id}`); }
+  addTalk(contactId: number, data: { day?: string; note?: string }) { return this.http.post<ContactDetail>(`${this.base}/contacts/${contactId}/talks`, data); }
+  deleteTalk(id: number) { return this.http.delete<ContactDetail>(`${this.base}/contacts/talks/${id}`); }
+
   // Objetivos a largo plazo
   goals(status: GoalStatus | 'all' = 'active') { return this.http.get<Goal[]>(`${this.base}/goals`, { params: params({ status }) }); }
   goal(id: number) { return this.http.get<GoalDetail>(`${this.base}/goals/${id}`); }
@@ -253,6 +388,9 @@ export class ApiService {
   // Misiones, monedas y recompensas
   wallet() { return this.http.get<Wallet>(`${this.base}/game/wallet`); }
   buyFreeze() { return this.http.post<Wallet>(`${this.base}/game/freezes/buy`, null).pipe(tap(() => this.xpChanged.next())); }
+  shop() { return this.http.get<Shop>(`${this.base}/game/shop`); }
+  buyItem(id: string) { return this.http.post<Shop>(`${this.base}/game/shop/${id}/buy`, null); }
+  wearItem(kind: ItemKind, item: string | null) { return this.http.put<Shop>(`${this.base}/game/shop/wearing`, { kind, item }); }
   missions() { return this.http.get<Missions>(`${this.base}/game/missions`); }
   claimMission(key: string) {
     return this.http.post<{ xp_gained: number; coins_gained: number; chest: boolean; wallet: Wallet }>(`${this.base}/game/missions/${key}/claim`, null)

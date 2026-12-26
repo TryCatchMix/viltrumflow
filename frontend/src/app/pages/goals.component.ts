@@ -423,7 +423,9 @@ export class GoalsComponent {
   toggleTask(id: number, done: boolean) {
     const g = this.goal();
     if (!g) return;
-    this.api.updateTask(id, { status: done ? 'completed' : 'todo' }).subscribe({
+    const status = done ? 'completed' as const : 'todo' as const;
+    this.goal.set({ ...g, tasks: g.tasks.map(t => (t.id === id ? { ...t, status } : t)) });
+    this.api.updateTask(id, { status }).subscribe({
       next: () => { this.api.xpChanged.next(); this.loadGoal(g.id); },
       error: e => { this.toast.error(e); this.show(g); },
     });

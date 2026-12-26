@@ -2,14 +2,14 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../core/api.service';
-import { CalendarEvent, CalendarInfo, CalendarStatus, Task } from '../core/models';
+import { BirthdayEvent, CalendarEvent, CalendarInfo, CalendarStatus, Task } from '../core/models';
 import { ToastService } from '../core/toast.service';
 import { addDays, parseDay, taskDay, taskTime, toDue, today, ymd } from '../core/util';
 import { DayPlannerComponent } from '../shared/day-planner.component';
 import { IconComponent } from '../shared/icon.component';
 import { TaskDialogService } from '../shared/task-dialog.service';
 
-interface Entry { key: string; title: string; time: string; kind: 'task' | 'google'; done?: boolean; task?: Task; event?: CalendarEvent; }
+interface Entry { key: string; title: string; time: string; kind: 'task' | 'google' | 'birthday'; done?: boolean; task?: Task; event?: CalendarEvent; contact?: number; }
 const MONTH = new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric' });
 const LONG = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long' });
 const SHORT_MONTH = new Intl.DateTimeFormat('es', { month: 'short' });
@@ -35,10 +35,13 @@ const mondayOf = (day: string) => addDays(day, -((parseDay(day).getDay() + 6) % 
         <button class="btn sm" [class.active]="view() === 'day'" (click)="setView('day')">Día</button>
       </div>
       <span class="spacer"></span>
-      <div class="legend row"><span><i class="task"></i> Tarea</span><span><i class="google"></i> Google Calendar</span></div>
+      <div class="legend row"><span><i class="task"></i> Tarea</span><span><i class="google"></i> Google Calendar</span>@if (birthdays().length) { <span><i class="birthday"></i> Cumpleaños</span> }</div>
     </div>
 
     @if (view() === 'day') {
+      @for (b of dayBirthdays(); track b.contact_id) {
+        <button class="card cake row" (click)="router.navigate(['/contacts', b.contact_id])"><app-icon name="cake" /> Cumple {{ b.turns ? b.turns + (b.turns === 1 ? ' año' : ' años') : 'años' }} <strong>{{ b.name }}</strong></button>
+      }
       <app-day-planner [day]="selected()" [tasks]="tasks()" [events]="events()" />
     }
     <div class="layout" [hidden]="view() === 'day'">
@@ -106,8 +109,8 @@ const mondayOf = (day: string) => addDays(day, -((parseDay(day).getDay() + 6) % 
     .cal-page { max-width: 1400px; }
     .month { min-width: 190px; } .month::first-letter, .cap::first-letter { text-transform: uppercase; }
     .legend { gap: 14px; font-size: 12px; color: var(--text-2); span { display: inline-flex; align-items: center; gap: 6px; } }
-    i.task, i.google { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
-    i.task { background: var(--accent); } i.google { background: var(--series-1); }
+    i.task, i.google, i.birthday { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
+    i.task { background: var(--accent); } i.google { background: var(--series-1); } i.birthday { background: var(--series-3); }
     .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
     .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; }
     .wd { padding: 8px 10px; font-size: 12px; font-weight: 500; color: var(--text-3); border-bottom: 1px solid var(--border); }
@@ -118,9 +121,10 @@ const mondayOf = (day: string) => addDays(day, -((parseDay(day).getDay() + 6) % 
       &.sel { box-shadow: inset 0 0 0 2px var(--accent); } &.today .num { background: var(--accent); color: var(--on-accent); } }
     .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-content: center; font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
     .ev { border: none; text-align: left; font-size: 12px; padding: 1px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; line-height: 1.5; color: var(--text);
-      &.task { background: var(--accent-soft); border-left: 2px solid var(--accent); } &.google { background: color-mix(in srgb, var(--series-1) 18%, transparent); border-left: 2px solid var(--series-1); }
+      &.task { background: var(--accent-soft); border-left: 2px solid var(--accent); } &.google { background: color-mix(in srgb, var(--series-1) 18%, transparent); border-left: 2px solid var(--series-1); } &.birthday { background: color-mix(in srgb, var(--series-3) 18%, transparent); border-left: 2px solid var(--series-3); }
       &.done { text-decoration: line-through; opacity: .6; } &:hover { filter: brightness(1.15); } b { font-weight: 500; margin-right: 4px; color: var(--text-2); } }
     .more { font-size: 11px; color: var(--text-3); padding-left: 6px; }
+    .cake { width: 100%; padding: 9px 14px; margin-bottom: 10px; text-align: left; app-icon { color: var(--series-3); } strong { font-weight: 600; } &:hover { background: var(--surface-2); } }
     .side { display: grid; gap: 14px; }
     .box { padding: 16px; display: grid; gap: 10px; }
     .line { background: none; border: none; text-align: left; padding: 5px 6px; margin: 0 -6px; border-radius: var(--radius-sm); width: calc(100% + 12px); font-size: 13px; &:hover { background: var(--surface-2); } .muted { font-size: 12px; white-space: nowrap; } }
@@ -136,7 +140,7 @@ export class CalendarComponent implements OnInit {
   private api = inject(ApiService);
   private toast = inject(ToastService);
   private route = inject(ActivatedRoute);
-  private router = inject(Router);
+  router = inject(Router);
   private dialog = inject(TaskDialogService);
 
   weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -156,6 +160,7 @@ export class CalendarComponent implements OnInit {
   selected = signal(today());
   tasks = signal<Task[]>([]);
   events = signal<CalendarEvent[]>([]);
+  birthdays = signal<BirthdayEvent[]>([]);
   status = signal<CalendarStatus | null>(null);
   busy = signal(false);
 
@@ -185,6 +190,9 @@ export class CalendarComponent implements OnInit {
       mirrored.add(t.id);
       put(d, { key: 't' + t.id, title: t.title, time: taskTime(t), kind: 'task', done: t.status === 'completed', task: t });
     }
+    for (const b of this.birthdays()) {
+      put(b.day, { key: `b${b.contact_id}${b.day}`, title: `🎂 ${b.name}${b.turns ? ` (${b.turns})` : ''}`, time: '', kind: 'birthday', contact: b.contact_id });
+    }
     for (const ev of this.events()) {
       if (ev.task_id && mirrored.has(ev.task_id)) continue;  // ya se muestra como tarea
       if (ev.all_day) {
@@ -206,6 +214,7 @@ export class CalendarComponent implements OnInit {
       return { day, num: date.getDate(), inMonth: week || date.getMonth() === m, entries, aria: `${LONG.format(date)}, ${entries.length} elementos` };
     });
   });
+  dayBirthdays = computed(() => this.birthdays().filter(b => b.day === this.selected()));
   selectedEntries = computed(() => this.byDay().get(this.selected()) ?? []);
 
   constructor() { this.api.tasksChanged.pipe(takeUntilDestroyed()).subscribe(() => this.loadTasks()); }
@@ -225,11 +234,17 @@ export class CalendarComponent implements OnInit {
       this.router.navigate([], { queryParams: {}, replaceUrl: true });
     }
     this.loadTasks();
+    this.loadBirthdays();
     this.api.calendarStatus().subscribe({ next: s => { this.status.set(s); this.loadEvents(); if (s.connected) this.loadCalendars(); }, error: e => this.toast.error(e) });
   }
 
   private loadTasks() { this.api.tasks().subscribe({ next: t => this.tasks.set(t), error: e => this.toast.error(e) }); }
+  private loadBirthdays() {
+    const start = this.gridStart(), end = addDays(start, this.view() === 'week' ? 6 : this.view() === 'day' ? 0 : 41);
+    this.api.birthdays(start, end).subscribe({ next: b => this.birthdays.set(b), error: () => {} });  // un extra: el calendario sirve igual sin ellos
+  }
   private loadEvents() {
+    this.loadBirthdays();
     if (!this.status()?.connected) { this.events.set([]); return; }
     const start = parseDay(this.gridStart()), end = parseDay(addDays(this.gridStart(), this.view() === 'week' ? 7 : this.view() === 'day' ? 1 : 42));
     this.api.calendarEvents(start.toISOString(), end.toISOString()).subscribe({
@@ -290,6 +305,7 @@ export class CalendarComponent implements OnInit {
   openEntry(e: Entry, ev: Event) {
     ev.stopPropagation();
     if (e.task) this.dialog.edit(e.task);
+    else if (e.contact) this.router.navigate(['/contacts', e.contact]);
     else if (e.event?.html_link?.startsWith('https://')) window.open(e.event.html_link, '_blank', 'noopener');
   }
 

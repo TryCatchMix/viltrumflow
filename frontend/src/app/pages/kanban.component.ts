@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { BOARD_STATUSES, PRIORITY_LABEL, RECURRENCE_LABEL, Project, STATUS_LABEL, Status, Task } from '../core/models';
 import { ToastService } from '../core/toast.service';
-import { formatDay, isOverdue, taskDay } from '../core/util';
+import { formatDay, isBlocked, isOverdue, quoteList, taskDay, waitingFor } from '../core/util';
 import { IconComponent } from '../shared/icon.component';
 import { TaskDialogService } from '../shared/task-dialog.service';
 
@@ -39,6 +39,7 @@ import { TaskDialogService } from '../shared/task-dialog.service';
                        (dragover)="onDragOver($event, col.status, i, true)" (click)="dialog.edit(t)" (keydown.enter)="dialog.edit(t)">
                 <p class="title">{{ t.title }} @if (t.pending) { <span class="chip" title="Creada sin conexión; se enviará al reconectar">pendiente</span> }</p>
                 <div class="meta row">
+                  @if (blocked(t)) { <span class="chip" [title]="'Espera a ' + quote(waiting(t))"><app-icon name="lock" [size]="11" />bloqueada</span> }
                   <span class="prio" [class]="t.priority">{{ prio[t.priority] }}</span>
                   @if (t.assignee_name) { <span class="chip" [title]="'Responsable: ' + t.assignee_name"><app-icon name="users" [size]="11" />{{ t.assignee_name }}</span> }
                   @if (projectOf(t); as p) { <span class="chip"><i class="dot" [style.background]="p.color"></i>{{ p.name }}</span> }
@@ -74,6 +75,7 @@ export class KanbanComponent implements OnInit {
   private api = inject(ApiService);
   private toast = inject(ToastService);
   dialog = inject(TaskDialogService);
+  blocked = isBlocked; waiting = waitingFor; quote = quoteList;
   label = STATUS_LABEL; prio = PRIORITY_LABEL;
   rec = RECURRENCE_LABEL;
   fmt = formatDay; day = taskDay; overdue = isOverdue;

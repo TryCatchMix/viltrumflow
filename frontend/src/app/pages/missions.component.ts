@@ -1,5 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { GameService } from '../core/game.service';
 import { CoinEntry, Mission, Missions, RewardItem } from '../core/models';
@@ -7,7 +8,7 @@ import { ToastService } from '../core/toast.service';
 import { formatDay, relativeTime } from '../core/util';
 import { IconComponent } from '../shared/icon.component';
 
-const REASON: Record<CoinEntry['reason'], string> = { mission: 'Misión', chest: 'Cofre semanal', reward: 'Recompensa', freeze: 'Protector de racha' };
+const REASON: Record<CoinEntry['reason'], string> = { mission: 'Misión', chest: 'Cofre semanal', reward: 'Recompensa', freeze: 'Protector de racha', shop: 'Tienda' };
 const IDEAS = [
   { emoji: '🌴', title: 'Una tarde libre', cost: 150 },
   { emoji: '📚', title: 'Comprarme un libro', cost: 120 },
@@ -18,11 +19,11 @@ const IDEAS = [
 @Component({
   selector: 'app-missions',
   standalone: true,
-  imports: [FormsModule, IconComponent],
+  imports: [FormsModule, IconComponent, RouterLink],
   template: `
   <div class="page">
     <div class="page-head">
-      <div><h1>Misiones y recompensas</h1><p>Cumple las misiones de la semana, gana monedas y cámbialas por premios que tú eliges.</p></div>
+      <div><h1>Misiones y recompensas</h1><p>Cumple las misiones de la semana, gana monedas y cámbialas por premios que tú eliges o por adornos en la <a routerLink="/shop">tienda</a>.</p></div>
       <span class="spacer"></span>
       @if (game.wallet(); as w) {
         <div class="purse card row" [title]="'Ganas 1 moneda por cada ' + w.xp_per_coin + ' XP; la siguiente en ' + w.next_coin_in + ' XP'">

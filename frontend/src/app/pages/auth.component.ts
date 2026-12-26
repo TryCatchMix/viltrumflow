@@ -1,8 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { AuthService } from '../core/auth.service';
+import { HttpErrorResponse } from '@angular/common/http';
 import { errorMessage } from '../core/util';
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
@@ -27,19 +28,29 @@ const ACTIONS: Record<Mode, string> = { login: 'Entrar', register: 'Crear cuenta
   <div class="wrap">
     <form class="card box" (ngSubmit)="submit()" #form="ngForm">
       <div class="brand"><span class="logo">V</span> ViltrumFlow</div>
-      <h1>{{ title }}</h1>
+      <h1>{{ mfa() ? 'Verificación en dos pasos' : title }}</h1>
       <p class="muted">
+        @if (mfa()) { {{ recovery() ? 'Escribe uno de los códigos de recuperación que guardaste al activarla. Cada uno sirve una vez.' : 'Escribe el código de 6 cifras que muestra tu app de códigos.' }} } @else {
         @switch (mode) {
           @case ('forgot') { Escribe el email de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva. }
           @case ('reset') { El enlace caduca a los 30 minutos y solo sirve una vez. }
           @default { Tareas, notas enlazadas y calendario en un solo sitio. }
+        }
         }
       </p>
 
       @if (error()) { <div class="msg error" role="alert">{{ error() }}</div> }
       @if (done()) { <div class="msg ok" role="status">{{ done() }}</div> }
 
-      @if (!done()) {
+      @if (mfa()) {
+        <label class="field">{{ recovery() ? 'Código de recuperación' : 'Código' }}
+          @if (recovery()) { <input #codeBox class="input" name="recovery" [(ngModel)]="code" required minlength="10" maxlength="14" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="xxxxx-xxxxx" /> }
+          @else { <input #codeBox class="input code" name="code" [ngModel]="code" (ngModelChange)="typeCode($event)" required minlength="6" maxlength="7" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" /> }
+        </label>
+        <button class="btn primary big" [disabled]="loading() || form.invalid">{{ loading() ? 'Un momento…' : 'Entrar' }}</button>
+        <button type="button" class="link" (click)="swapCode()">{{ recovery() ? 'Usar el código de la app' : 'No tengo el móvil a mano: usar un código de recuperación' }}</button>
+        <button type="button" class="link" (click)="backToPassword()">Volver</button>
+      } @else if (!done()) {
         @if (mode === 'register') {
           <label class="field">Nombre <input class="input" name="full_name" [(ngModel)]="f.full_name" autocomplete="name" maxlength="100" /></label>
         }
@@ -76,13 +87,13 @@ const ACTIONS: Record<Mode, string> = { login: 'Entrar', register: 'Crear cuenta
           </button>
         }
       }
-      <p class="muted alt">
+      @if (!mfa()) { <p class="muted alt">
         @switch (mode) {
           @case ('login') { ¿No tienes cuenta? <a routerLink="/register">Regístrate</a> }
           @case ('register') { ¿Ya tienes cuenta? <a routerLink="/login">Inicia sesión</a> }
           @default { <a routerLink="/login">Volver a iniciar sesión</a> }
         }
-      </p>
+      </p> }
     </form>
   </div>`,
   styles: [`
@@ -97,6 +108,8 @@ const ACTIONS: Record<Mode, string> = { login: 'Entrar', register: 'Crear cuenta
     .or { display: flex; align-items: center; gap: 10px; font-size: 12px; margin: -2px 0;
       &::before, &::after { content: ''; flex: 1; border-top: 1px solid var(--border); } }
     .google { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .code { font-size: 20px; letter-spacing: .3em; font-variant-numeric: tabular-nums; height: 44px; }
+    .link { background: none; border: none; padding: 2px; color: var(--accent-text); cursor: pointer; font: inherit; font-size: 13px; }
     .hint { font-weight: 400; } .alt { text-align: center; font-size: 13px; } .forgot { font-size: 13px; justify-self: end; margin-top: -6px; }
   `],
 })
@@ -116,7 +129,14 @@ export class AuthComponent {
 
   google = signal(false);
 
+  // Segundo paso: solo en memoria, al recargar se vuelve a pedir la contraseña
+  mfa = signal('');
+  recovery = signal(false);
+  code = '';
+  private codeBox = viewChild<ElementRef<HTMLInputElement>>('codeBox');
+
   constructor() {
+    effect(() => this.codeBox()?.nativeElement.focus());
     // El token no debe quedarse en la barra de direcciones ni en el historial
     if (this.token) this.router.navigate([], { queryParams: {}, replaceUrl: true });
     if (this.mode === 'login' || this.mode === 'register') {
@@ -144,7 +164,38 @@ export class AuthComponent {
     });
   }
 
+  /** Al completar las seis cifras se envía solo, también si las rellena el móvil o se pegan. */
+  typeCode(v: string) {
+    const before = this.code.replace(/\D/g, '');
+    this.code = v;
+    const digits = v.replace(/\D/g, '');
+    if (digits.length === 6 && digits !== before && !this.loading()) this.sendCode();
+  }
+  swapCode() { this.recovery.update(r => !r); this.code = ''; this.error.set(''); }
+  backToPassword(message = '') { this.mfa.set(''); this.recovery.set(false); this.code = ''; this.f.password = ''; this.loading.set(false); this.error.set(message); }
+  private sendCode() {
+    this.loading.set(true);
+    this.error.set('');
+    this.auth.loginCode(this.mfa(), this.code.trim()).subscribe({
+      next: () => this.enter(),
+      error: e => {
+        if (e instanceof HttpErrorResponse && e.status === 401) { this.backToPassword(errorMessage(e, 'Vuelve a escribir tu contraseña')); return; }
+        this.loading.set(false);
+        this.code = '';
+        this.error.set(errorMessage(e, 'No se pudo comprobar el código'));
+        this.codeBox()?.nativeElement.focus();
+      },
+    });
+  }
+  private enter() {
+    // Solo rutas internas: evita redirecciones abiertas mediante returnUrl
+    const ret = this.route.snapshot.queryParamMap.get('returnUrl') ?? '';
+    this.router.navigateByUrl(ret.startsWith('/') && !ret.startsWith('//') ? ret : '/');
+  }
+
   submit() {
+    if (this.loading()) return;
+    if (this.mfa()) { this.sendCode(); return; }
     this.loading.set(true);
     this.error.set('');
     const fail = (e: unknown) => { this.loading.set(false); this.error.set(errorMessage(e, 'No se pudo completar la operación')); };
@@ -165,10 +216,9 @@ export class AuthComponent {
           .pipe(switchMap(() => this.auth.login(this.f.username.trim(), this.f.password)))
       : this.auth.login(this.f.username.trim(), this.f.password);
     login$.subscribe({
-      next: () => {
-        // Solo rutas internas: evita redirecciones abiertas mediante returnUrl
-        const ret = this.route.snapshot.queryParamMap.get('returnUrl') ?? '';
-        this.router.navigateByUrl(ret.startsWith('/') && !ret.startsWith('//') ? ret : '/');
+      next: r => {
+        if ('access_token' in r) this.enter();
+        else { this.loading.set(false); this.mfa.set(r.mfa_token); }
       },
       error: fail,
     });

@@ -1,15 +1,5 @@
-import { Page, expect, test } from '@playwright/test';
-import { noteItem, openNote, register, taskRow, toast, typeAtEnd } from './helpers';
-
-/** El service worker se registra cuando la app está estable; hay que esperar a que controle la página. */
-async function waitForServiceWorker(page: Page) {
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await expect.poll(async () => {
-    if (await page.evaluate(() => !!navigator.serviceWorker.controller)) return true;
-    await page.reload();
-    return false;
-  }, { timeout: 45_000, intervals: [2000] }).toBe(true);
-}
+import { expect, test } from '@playwright/test';
+import { noteItem, openNote, register, taskRow, toast, typeAtEnd, waitForServiceWorker } from './helpers';
 
 test('sin conexión: la app abre, las notas se guardan en el dispositivo y se sincronizan', async ({ browser }) => {
   const { page, context, api } = await register(browser);
@@ -27,9 +17,12 @@ test('sin conexión: la app abre, las notas se guardan en el dispositivo y se si
   await expect(page.getByRole('status').filter({ hasText: 'Sin conexión' })).toBeVisible();
   await expect(taskRow(page, 'Tarea ya consultada')).toBeVisible();
 
-  // Modificar una tarea existente necesita red, y se avisa
-  await taskRow(page, 'Tarea ya consultada').locator('.check').check();
+  // Editar una tarea existente necesita red (podría pisar cambios de otra persona), y se avisa
+  await taskRow(page, 'Tarea ya consultada').click();
+  await page.locator('.drawer .title').fill('Otro título');
+  await page.locator('.drawer').getByRole('button', { name: 'Guardar' }).click();
   await expect(toast(page)).toContainText('Sin conexión: este cambio no se ha guardado');
+  await page.keyboard.press('Escape');
 
   // Las notas sí: el texto se queda en el dispositivo
   await page.getByRole('link', { name: 'Notas' }).click();
@@ -61,8 +54,8 @@ test('sin conexión: si la nota cambió en otro dispositivo, lo local se guarda 
   // Mientras este dispositivo sigue sin red, la nota cambia en el servidor
   const token = await page.evaluate(() => localStorage.getItem('vf-access'));
   const headers = { Authorization: `Bearer ${token}` };
-  const note = await (await request.get('http://localhost:8010/api/v1/notes/by-title/Bienvenido', { headers })).json();
-  await request.put(`http://localhost:8010/api/v1/notes/${note.id}`, { headers, data: { content: 'Cambiada en otro dispositivo' } });
+  const note = await (await request.get('/api/v1/notes/by-title/Bienvenido', { headers })).json();
+  await request.put(`/api/v1/notes/${note.id}`, { headers, data: { content: 'Cambiada en otro dispositivo' } });
 
   await context.setOffline(false);
   await expect(toast(page).filter({ hasText: 'se ha guardado como copia' })).toBeVisible();
@@ -117,7 +110,7 @@ test('sin conexión: crear tareas y notas nuevas, que se envían al reconectar',
   expect(tasks).toHaveLength(1);
   expect(tasks[0]).toMatchObject({ title: 'Comprar billetes de tren', priority: 'high', tags: ['viaje'] });
   expect(tasks[0].due_date).not.toBeNull();
-  expect(await page.evaluate(() => localStorage.getItem('vf-outbox'))).toBe('{"tasks":[],"notes":[]}');
+  expect(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('vf-outbox')!)).flat())).toEqual([]);  // nada por enviar
 });
 
 test('sin conexión: volver a tener red con la nota abierta tampoco pisa un cambio hecho en otro dispositivo', async ({ browser, request }) => {
@@ -132,8 +125,8 @@ test('sin conexión: volver a tener red con la nota abierta tampoco pisa un camb
 
   const token = await page.evaluate(() => localStorage.getItem('vf-access'));
   const headers = { Authorization: `Bearer ${token}` };
-  const note = await (await request.get('http://localhost:8010/api/v1/notes/by-title/Bienvenido', { headers })).json();
-  await request.put(`http://localhost:8010/api/v1/notes/${note.id}`, { headers, data: { content: 'Versión del otro dispositivo' } });
+  const note = await (await request.get('/api/v1/notes/by-title/Bienvenido', { headers })).json();
+  await request.put(`/api/v1/notes/${note.id}`, { headers, data: { content: 'Versión del otro dispositivo' } });
 
   await context.setOffline(false);  // la nota sigue abierta en el editor
   await expect(toast(page).filter({ hasText: 'se ha guardado como copia' })).toBeVisible();

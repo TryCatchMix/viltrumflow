@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .. import schemas
 from ..database import get_db
 from ..deps import get_current_user
-from ..models import Note, Project, Status, Task, User
+from ..models import Contact, Note, Project, Status, Task, User
 from ..services import access
 from ..services import markdown as md
 
@@ -31,4 +31,6 @@ def search(q: str = Query(..., min_length=1, max_length=200), user: User = Depen
         out.append(schemas.SearchResult(kind="task", id=t.id, title=t.title, snippet=t.status.value))
     for p in db.query(Project).filter(Project.id.in_(roles.keys() or [-1]), Project.name.ilike(like)).limit(5):
         out.append(schemas.SearchResult(kind="project", id=p.id, title=p.name))
+    for c in db.query(Contact).filter(Contact.user_id == user.id, or_(Contact.name.ilike(like), Contact.notes.ilike(like))).order_by(Contact.name).limit(5):
+        out.append(schemas.SearchResult(kind="contact", id=c.id, title=c.name, snippet=c.phone or c.email or None))
     return out

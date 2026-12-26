@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { TimeoutError } from 'rxjs';
 import { Task } from './models';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -53,6 +54,22 @@ export function isOverdue(t: Task): boolean {
   if (!t.due_date || t.status === 'completed' || t.status === 'archived') return false;
   return t.all_day ? taskDay(t)! < today() : new Date(t.due_date).getTime() < Date.now();
 }
+/** Títulos de las tareas que faltan por terminar antes de esta. */
+export function waitingFor(t: Pick<Task, 'blocked_by'>): string[] {
+  return (t.blocked_by ?? []).filter(b => b.status !== 'completed' && b.status !== 'archived').map(b => b.title);
+}
+export function isBlocked(t: Pick<Task, 'blocked_by' | 'status'>): boolean {
+  return t.status !== 'completed' && t.status !== 'archived' && waitingFor(t).length > 0;
+}
+/** «A», «A» y «B», «A», «B» y 2 más */
+export function quoteList(titles: string[]): string {
+  const q = titles.slice(0, 3).map(t => `«${t}»`), more = titles.length - q.length;
+  if (more) return `${q.join(', ')} y ${more} más`;
+  return q.length > 1 ? `${q.slice(0, -1).join(', ')} y ${q[q.length - 1]}` : q[0] ?? '';
+}
+/** La persona ha dicho que no en una confirmación: no es un fallo y no se avisa. */
+export class Cancelled extends Error {}
+
 export function relativeTime(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 60) return 'ahora';
@@ -69,6 +86,19 @@ export function formatDuration(seconds: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
 }
+/** Minutos a partir de lo escrito: «1:30», «1 h 30», «1h30m», «1,5 h», «45 min», «45». Sin unidad, son minutos (con decimales, horas). */
+export function parseDuration(text: string): number | null {
+  const s = text.trim().toLowerCase().replace(',', '.');
+  let m = s.match(/^(\d{1,2}):([0-5]\d)$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  m = s.match(/^(\d+(?:\.\d+)?)\s*(?:h|hs|hora|horas)(?:\s*y)?\s*(?:(\d{1,2})\s*(?:m|min|minutos?)?|(media))?$/);
+  if (m) return Math.round(Number(m[1]) * 60) + (m[3] ? 30 : Number(m[2] ?? 0));
+  if (/^media hora$/.test(s)) return 30;
+  m = s.match(/^(\d+)\s*(?:m|min|minutos?)?$/);
+  if (m) return Number(m[1]);
+  m = s.match(/^(\d+\.\d+)$/);
+  return m ? Math.round(Number(m[1]) * 60) : null;
+}
 /** Segundos registrados en una tarea, contando el cronómetro si está en marcha. */
 export function spentSeconds(t: { time_spent_seconds: number; timer_started_at?: string | null }, now = Date.now()): number {
   return t.time_spent_seconds + (t.timer_started_at ? Math.max(0, (now - new Date(t.timer_started_at).getTime()) / 1000) : 0);
@@ -76,7 +106,7 @@ export function spentSeconds(t: { time_spent_seconds: number; timer_started_at?:
 
 /** ¿Falló por falta de red (y no por una respuesta del servidor)? */
 export function isOffline(err: unknown): boolean {
-  return err instanceof HttpErrorResponse && (err.status === 0 || err.status === 504);
+  return (err instanceof HttpErrorResponse && (err.status === 0 || err.status === 504)) || err instanceof TimeoutError;
 }
 
 /** Mensaje legible a partir de un error de la API (FastAPI devuelve `detail` como texto o lista). */

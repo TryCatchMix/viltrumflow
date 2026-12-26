@@ -13,7 +13,7 @@ dist/
 .DS_Store
 
 # Playwright
-test-results/
+test-results*/
 playwright-report/
 
 # Copias de seguridad locales
@@ -21,4 +21,4 @@ backups/
 
 # Imágenes subidas
 uploads/
-e2e-uploads/
+e2e-uploads*/

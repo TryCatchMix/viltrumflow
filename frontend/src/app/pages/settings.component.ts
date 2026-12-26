@@ -6,6 +6,7 @@ import { ImportResult } from '../core/models';
 import { NotificationService } from '../core/notification.service';
 import { PushService } from '../core/push.service';
 import { IconComponent } from '../shared/icon.component';
+import { TwoFactorComponent } from './two-factor.component';
 import { AuthService } from '../core/auth.service';
 import { Theme, ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/toast.service';
@@ -13,7 +14,7 @@ import { ToastService } from '../core/toast.service';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [FormsModule, RouterLink, IconComponent],
+  imports: [FormsModule, RouterLink, IconComponent, TwoFactorComponent],
   template: `
   <div class="page narrow">
     <div class="page-head"><h1>Ajustes</h1></div>
@@ -150,6 +151,8 @@ import { ToastService } from '../core/toast.service';
         <span class="muted" style="font-weight:400">Mínimo 8 caracteres, con mayúscula, minúscula y número.</span></label>
       <div class="row"><span class="spacer"></span><button class="btn" [disabled]="busy() || (needsCurrent() && !pw.current) || pw.next.length < 8">{{ needsCurrent() ? 'Cambiar contraseña' : 'Guardar contraseña' }}</button></div>
     </form>
+
+    <app-two-factor class="card sec" id="dos-pasos" />
 
     <section class="card sec">
       <h2>Sesión</h2>

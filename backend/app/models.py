@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    Boolean, Column, Date, DateTime, Enum, ForeignKey, Index, Integer, String, Table, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +51,9 @@ class User(TimestampMixin, Base):
     # tienen una contraseña aleatoria que nadie conoce hasta que eligen una (password_set=False)
     google_sub: Mapped[Optional[str]] = mapped_column(String(255), unique=True, index=True)
     password_set: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Verificación en dos pasos: clave cifrada de la app de códigos. Hasta confirmarla no se pide (totp_enabled=False)
+    totp_secret: Mapped[Optional[str]] = mapped_column(String(255))
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(500))
     bio: Mapped[Optional[str]] = mapped_column(Text)
@@ -82,6 +85,13 @@ class User(TimestampMixin, Base):
     last_morning_summary_on: Mapped[Optional[date]] = mapped_column(Date)
     streak_freezes: Mapped[int] = mapped_column(Integer, default=0)
     freezes_checked_on: Mapped[Optional[date]] = mapped_column(Date)
+    # Adornos de la tienda que lleva puestos (services/shop.py); None = los de siempre
+    skin: Mapped[Optional[str]] = mapped_column(String(30))
+    emblem: Mapped[Optional[str]] = mapped_column(String(30))
+    frame: Mapped[Optional[str]] = mapped_column(String(30))
+    # Gastos: moneda en la que se muestran y tope mensual opcional
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    monthly_budget_cents: Mapped[Optional[int]] = mapped_column(Integer)
 
     projects: Mapped[List["Project"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
     tasks: Mapped[List["Task"]] = relationship(
@@ -132,6 +142,14 @@ class ProjectMember(Base):
     user: Mapped[User] = relationship()
 
 
+# `task_id` espera a que se termine `blocker_id`; ambas son del mismo proyecto
+task_dependencies = Table(
+    "task_dependencies", Base.metadata,
+    Column("task_id", ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True),
+    Column("blocker_id", ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
 class Task(TimestampMixin, Base):
     __tablename__ = "tasks"
 
@@ -142,6 +160,7 @@ class Task(TimestampMixin, Base):
     priority: Mapped[Priority] = mapped_column(_enum(Priority), default=Priority.MEDIUM)
     due_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
     all_day: Mapped[bool] = mapped_column(Boolean, default=True)
+    start_date: Mapped[Optional[date]] = mapped_column(Date)  # día en que empieza, si dura más de uno
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     estimated_minutes: Mapped[Optional[int]] = mapped_column(Integer)  # duración prevista; en el planificador, el alto del bloque
     tags: Mapped[str] = mapped_column(String(500), default="")  # separadas por comas
@@ -156,6 +175,7 @@ class Task(TimestampMixin, Base):
     reminder_minutes: Mapped[Optional[int]] = mapped_column(Integer)
     reminder_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     reminder_emailed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    snoozed_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # «Posponer» desde un aviso
 
     # Papelera: borrado lógico; se purga pasados 30 días
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
@@ -166,6 +186,7 @@ class Task(TimestampMixin, Base):
     # Registro de tiempo: segundos acumulados y, si el cronómetro está en marcha, cuándo arrancó
     time_spent_seconds: Mapped[int] = mapped_column(Integer, default=0)
     timer_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    timer_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # quién lo puso en marcha
 
     # Responsable dentro de un proyecto compartido; assigned_notified_at evita avisarle dos veces
     assignee_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
@@ -183,6 +204,14 @@ class Task(TimestampMixin, Base):
     parent: Mapped[Optional["Task"]] = relationship(back_populates="subtasks", remote_side=[id])
     subtasks: Mapped[List["Task"]] = relationship(
         back_populates="parent", cascade="all, delete-orphan", order_by="Task.id"
+    )
+    blockers: Mapped[List["Task"]] = relationship(
+        secondary=task_dependencies, primaryjoin=id == task_dependencies.c.task_id,
+        secondaryjoin=id == task_dependencies.c.blocker_id, back_populates="dependents", order_by="Task.id",
+    )
+    dependents: Mapped[List["Task"]] = relationship(
+        secondary=task_dependencies, primaryjoin=id == task_dependencies.c.blocker_id,
+        secondaryjoin=id == task_dependencies.c.task_id, back_populates="blockers", order_by="Task.id",
     )
     comments: Mapped[List["Comment"]] = relationship(
         back_populates="task", cascade="all, delete-orphan", order_by="Comment.created_at"
@@ -295,6 +324,7 @@ class Habit(TimestampMixin, Base):
     weekly_target: Mapped[Optional[int]] = mapped_column(Integer)
     remind: Mapped[bool] = mapped_column(Boolean, default=False)  # avisar a la hora prevista si sigue pendiente
     last_reminded_on: Mapped[Optional[date]] = mapped_column(Date)
+    snoozed_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     checks: Mapped[List["HabitCheck"]] = relationship(back_populates="habit", cascade="all, delete-orphan")
 
@@ -350,10 +380,22 @@ class CoinEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     amount: Mapped[int] = mapped_column(Integer)
-    reason: Mapped[str] = mapped_column(String(20))  # mission | chest | reward | freeze
+    reason: Mapped[str] = mapped_column(String(20))  # mission | chest | reward | freeze | shop
     ref: Mapped[str] = mapped_column(String(60), default="")
     detail: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class OwnedItem(Base):
+    """Adorno comprado en la tienda."""
+
+    __tablename__ = "owned_items"
+    __table_args__ = (UniqueConstraint("user_id", "item", name="uq_owned_item"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    item: Mapped[str] = mapped_column(String(30))
+    bought_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Reward(Base):
@@ -512,6 +554,97 @@ class MoodEntry(TimestampMixin, Base):
     note: Mapped[Optional[str]] = mapped_column(Text)
 
 
+class ExpenseCategory(Base):
+    __tablename__ = "expense_categories"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_expense_category"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(40))
+    emoji: Mapped[str] = mapped_column(String(16), default="")
+
+
+class RecurringExpense(TimestampMixin, Base):
+    """Gasto fijo: suscripción o recibo. Cada cobro se anota solo como un gasto cuando llega su día."""
+
+    __tablename__ = "recurring_expenses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("expense_categories.id", ondelete="SET NULL"))
+    period: Mapped[str] = mapped_column(String(12), default="monthly")
+    anchor_on: Mapped[date] = mapped_column(Date)  # cobro de referencia: conserva el día 31 en los meses cortos
+    next_on: Mapped[date] = mapped_column(Date)  # primer cobro aún sin anotar
+    ends_on: Mapped[Optional[date]] = mapped_column(Date)
+    is_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    remind_days: Mapped[Optional[int]] = mapped_column(Integer)  # días de antelación del aviso; None = sin aviso
+    reminded_for: Mapped[Optional[date]] = mapped_column(Date)  # cobro del que ya se avisó
+
+
+class Expense(TimestampMixin, Base):
+    __tablename__ = "expenses"
+    __table_args__ = (UniqueConstraint("user_id", "uid", name="uq_expense_uid"), Index("ix_expenses_user_day", "user_id", "day"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("expense_categories.id", ondelete="SET NULL"))
+    note: Mapped[str] = mapped_column(String(200), default="")
+    # Sigue siendo un gasto fijo aunque después se borre la suscripción de la que salió
+    is_fixed: Mapped[bool] = mapped_column(Boolean, default=False)
+    recurring_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recurring_expenses.id", ondelete="SET NULL"))
+    # Identificador puesto por el dispositivo: reenviar un gasto apuntado sin red no lo duplica
+    uid: Mapped[Optional[str]] = mapped_column(String(40))
+
+
+class Contact(TimestampMixin, Base):
+    """Persona cercana: cumpleaños, ideas de regalo y cada cuánto se quiere hablar con ella."""
+
+    __tablename__ = "contacts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    email: Mapped[str] = mapped_column(String(254), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    birth_day: Mapped[Optional[int]] = mapped_column(Integer)
+    birth_month: Mapped[Optional[int]] = mapped_column(Integer)
+    birth_year: Mapped[Optional[int]] = mapped_column(Integer)  # a menudo no se sabe
+    # Días de antelación del aviso (además del propio día); 0 = solo ese día, None = sin avisos
+    remind_days: Mapped[Optional[int]] = mapped_column(Integer)
+    early_reminded_for: Mapped[Optional[date]] = mapped_column(Date)
+    reminded_for: Mapped[Optional[date]] = mapped_column(Date)
+    every_days: Mapped[Optional[int]] = mapped_column(Integer)
+    every_since: Mapped[Optional[date]] = mapped_column(Date)  # desde cuándo se cuenta si aún no se ha hablado
+    last_talk_on: Mapped[Optional[date]] = mapped_column(Date)
+    talk_reminded_on: Mapped[Optional[date]] = mapped_column(Date)
+
+    gifts: Mapped[List["GiftIdea"]] = relationship(cascade="all, delete-orphan", order_by="GiftIdea.id")
+    talks: Mapped[List["ContactTalk"]] = relationship(cascade="all, delete-orphan", order_by="ContactTalk.day.desc(), ContactTalk.id.desc()")
+
+
+class GiftIdea(Base):
+    __tablename__ = "gift_ideas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(String(200))
+    given_on: Mapped[Optional[date]] = mapped_column(Date)  # ya regalado: se conserva para no repetir
+
+
+class ContactTalk(Base):
+    __tablename__ = "contact_talks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(String(300), default="")
+
+
 class XpEvent(Base):
     """Experiencia ganada. (kind, ref) es único: una misma tarea o check no puntúa dos veces."""
 
@@ -539,6 +672,25 @@ class PomodoroSession(Base):
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class TimeEntry(Base):
+    """Tiempo con fecha: del cronómetro de una tarea o apuntado a mano. Los bloques de concentración van aparte."""
+
+    __tablename__ = "time_entries"
+    __table_args__ = (Index("ix_time_entries_user_day", "user_id", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    task_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), index=True)
+    # Con tarea, son los que tenía al apuntarlo: se usan si más tarde se elimina
+    project_id: Mapped[Optional[int]] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(String(200))
+    tags: Mapped[str] = mapped_column(String(500), default="")
+    day: Mapped[date] = mapped_column(Date)
+    seconds: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(10))  # timer | manual
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PushSubscription(Base):
     """Navegador o dispositivo que recibe notificaciones push (Web Push)."""
 
@@ -551,6 +703,25 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(String(100))
     user_agent: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RecoveryCode(Base):
+    """Huella de un código de recuperación de la verificación en dos pasos. Se borra al usarlo."""
+
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+
+
+class UsedToken(Base):
+    """Permisos de un solo uso ya gastados. Se borran al caducar."""
+
+    __tablename__ = "used_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ServerKey(Base):

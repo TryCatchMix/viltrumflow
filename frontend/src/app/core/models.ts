@@ -24,7 +24,9 @@ export const PRIORITIES: Priority[] = ['urgent', 'high', 'medium', 'low'];
 export interface User {
   id: number; email: string; username: string; full_name?: string | null; avatar_url?: string | null;
   bio?: string | null; theme: 'light' | 'dark' | 'auto'; language: string; timezone: string;
-  email_reminders: boolean; daily_digest: boolean; digest_hour: number; mood_reminder: boolean; mood_reminder_hour: number; morning_summary: boolean; morning_summary_hour: number; created_at: string; last_login?: string | null;
+  email_reminders: boolean; daily_digest: boolean; digest_hour: number; mood_reminder: boolean; mood_reminder_hour: number; morning_summary: boolean; morning_summary_hour: number;
+  currency: string; monthly_budget_cents?: number | null; created_at: string; last_login?: string | null;
+  skin?: string | null; emblem?: string | null; frame?: string | null;
   has_password: boolean; google_linked: boolean;
 }
 export interface Token { access_token: string; refresh_token: string; token_type: string; }
@@ -36,7 +38,7 @@ export interface Project {
 }
 export type Role = 'owner' | 'editor' | 'viewer';
 export const ROLE_LABEL: Record<Role, string> = { owner: 'Propietario', editor: 'Puede editar', viewer: 'Solo lectura' };
-export interface Member { user_id: number; username: string; name: string; role: Role; }
+export interface Member { user_id: number; username: string; name: string; role: Role; emblem?: string | null; frame?: string | null; }
 export interface TrashItem { kind: 'note' | 'task'; id: number; title: string; detail?: string | null; deleted_at: string; purge_at: string; }
 
 export interface Subtask { id: number; title: string; status: Status; }
@@ -48,11 +50,17 @@ export interface Task {
   difficulty: number; time_spent_seconds: number; timer_started_at?: string | null;
   user_id: number; note_title?: string | null; owner_name: string; assignee_id?: number | null; assignee_name?: string | null; can_edit: boolean;
   created_at: string; updated_at: string; subtasks: Subtask[];
+  /** Primer día, si dura más de uno. */
+  start_date?: string | null;
+  /** Tareas del mismo proyecto a las que espera (también las ya hechas), y las que esperan a esta. */
+  blocked_by?: Subtask[]; blocks?: Subtask[];
+  /** Al completarla: títulos de las que ya se pueden empezar. */
+  unblocked?: string[];
   /** Creada sin conexión y aún no enviada al servidor (id negativo provisional). */
   pending?: boolean;
 }
 export type TaskInput = Partial<Pick<Task, 'title' | 'description' | 'status' | 'priority' | 'due_date' | 'all_day'
-  | 'estimated_minutes' | 'tags' | 'project_id' | 'parent_task_id' | 'note_id' | 'recurrence' | 'reminder_minutes' | 'assignee_id' | 'time_spent_seconds' | 'difficulty'>>;
+  | 'estimated_minutes' | 'tags' | 'project_id' | 'parent_task_id' | 'note_id' | 'recurrence' | 'reminder_minutes' | 'assignee_id' | 'time_spent_seconds' | 'difficulty' | 'start_date'>> & { blocked_by?: number[] };
 export interface Comment { id: number; content: string; task_id: number; author_id: number; author_name: string; created_at: string; }
 
 export interface NoteSummary {
@@ -69,7 +77,7 @@ export interface GraphEdge { source: string; target: string; kind: 'link' | 'tag
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; }
 export interface TagCount { tag: string; count: number; }
 export interface ChecklistItem { note_id: number; note_title: string; line: number; text: string; checked: boolean; }
-export interface SearchResult { kind: 'note' | 'task' | 'project'; id: number; title: string; snippet?: string | null; }
+export interface SearchResult { kind: 'note' | 'task' | 'project' | 'contact'; id: number; title: string; snippet?: string | null; }
 
 export interface DayPoint { date: string; created: number; completed: number; open: number; }
 export interface Overview {
@@ -82,7 +90,73 @@ export interface Overview {
   spent_hours_week: number;
 }
 
-export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null; }
+export interface Reminder { kind: 'reminder' | 'assigned' | 'habit' | 'mood' | 'morning' | 'expense' | 'birthday' | 'contact'; task_id: number; title: string; due_date?: string | null; all_day: boolean; by?: string | null;
+  /** La misma notificación que llegaría con la app cerrada: título, texto, botones y datos para el service worker. */
+  push?: (NotificationOptions & { title: string }) | null;
+}
+// ---------- Gastos ----------
+export interface ExpenseCategory { id: number; name: string; emoji: string; }
+export interface Expense {
+  id: number; day: string; amount_cents: number; note: string; category_id: number | null; is_fixed: boolean; recurring_id: number | null;
+  /** Apuntado sin conexión y aún sin enviar */
+  pending?: boolean;
+}
+export interface ExpenseInput { amount_cents: number; note: string; category_id: number | null; day: string; }
+export interface UpcomingCharge { recurring_id: number; name: string; day: string; amount_cents: number; category_id: number | null; }
+export interface ExpenseMonth {
+  month: string; today: string; is_current: boolean; first_month: string;
+  total_cents: number; fixed_cents: number; daily_cents: number; previous_cents: number; previous_until: string;
+  upcoming_cents: number; upcoming: UpcomingCharge[];
+  by_category: { category_id: number | null; total_cents: number }[];
+  history: { month: string; fixed_cents: number; daily_cents: number }[];
+  categories: ExpenseCategory[]; known: { note: string; category_id: number | null }[]; expenses: Expense[];
+}
+export type ExpensePeriod = 'weekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly';
+export const PERIOD_LABEL: Record<ExpensePeriod, string> = {
+  weekly: 'Cada semana', monthly: 'Cada mes', bimonthly: 'Cada 2 meses', quarterly: 'Cada 3 meses', semiannual: 'Cada 6 meses', yearly: 'Cada año',
+};
+export interface RecurringExpense {
+  id: number; name: string; amount_cents: number; category_id: number | null; period: ExpensePeriod; next_on: string; ends_on: string | null;
+  is_paused: boolean; remind_days: number | null; finished: boolean; monthly_cents: number;
+}
+export type RecurringInput = Partial<Omit<RecurringExpense, 'id' | 'finished' | 'monthly_cents'>>;
+
+// ---------- Informe de tiempo ----------
+export type TimeSource = 'pomodoro' | 'timer' | 'manual';
+export interface TimeEntry {
+  /** null en los bloques de concentración: no se editan. */
+  id: number | null; source: TimeSource; day: string; seconds: number; task_id: number | null; title: string;
+  project_id: number | null; project: string | null; color: string | null; tags: string[];
+}
+export interface TimeReport {
+  start: string; end: string; seconds: number;
+  days: { day: string; pomodoro: number; timer: number; manual: number }[];
+  by_project: { id: number | null; name: string; color: string | null; seconds: number }[];
+  by_tag: { tag: string; seconds: number }[];
+  by_task: { id: number | null; title: string; project: string | null; seconds: number }[];
+  entries: TimeEntry[]; tags: string[];
+}
+export interface TimeQuery { start: string; end: string; project_id?: number | null; tag?: string; }
+export interface TimeEntryInput { day: string; seconds: number; title: string; task_id: number | null; project_id: number | null; tags: string[]; }
+
+// ---------- Contactos ----------
+export interface Birthday { day: number; month: number; year: number | null; }
+export interface Contact {
+  id: number; name: string; phone: string; email: string; birthday: Birthday | null;
+  next_birthday: string | null; days_left: number | null; turns: number | null; remind_days: number | null;
+  every_days: number | null; last_talk_on: string | null; talk_due_on: string | null; talk_due: boolean; ideas: number;
+}
+export interface ContactDetail extends Contact {
+  notes: string; gifts: { id: number; text: string; given_on: string | null }[]; talks: { id: number; day: string; note: string }[];
+}
+export type ContactInput = Partial<Pick<ContactDetail, 'name' | 'phone' | 'email' | 'birthday' | 'notes' | 'remind_days' | 'every_days'>>;
+export interface ContactImport { name: string; phone: string; email: string; birthday: Birthday | null; }
+export interface BirthdayEvent { contact_id: number; name: string; day: string; turns: number | null; }
+export const EVERY_OPTIONS: { days: number; label: string }[] = [
+  { days: 7, label: 'Cada semana' }, { days: 14, label: 'Cada 2 semanas' }, { days: 30, label: 'Cada mes' }, { days: 60, label: 'Cada 2 meses' },
+  { days: 90, label: 'Cada 3 meses' }, { days: 180, label: 'Cada 6 meses' }, { days: 365, label: 'Cada año' },
+];
+
 export interface ImportResult { created: number; updated: number; skipped: number; errors: string[]; }
 
 export interface CalendarStatus { configured: boolean; connected: boolean; email?: string | null; auto_sync: boolean; calendar_id: string; }
@@ -159,7 +233,10 @@ export interface Mission {
 }
 export interface Missions { week_start: string; week_end: string; missions: Mission[]; chest_claimed: boolean; }
 export interface RewardItem { id: number; title: string; cost: number; emoji: string; repeatable: boolean; is_archived: boolean; times_redeemed: number; available: boolean; }
-export interface CoinEntry { id: number; amount: number; reason: 'mission' | 'chest' | 'reward' | 'freeze'; detail: string; created_at: string; }
+export type ItemKind = 'skin' | 'emblem' | 'frame';
+export interface ShopItem { id: string; kind: ItemKind; name: string; price: number; owned: boolean; }
+export interface Shop { items: ShopItem[]; wearing: Record<ItemKind, string | null>; coins: number; }
+export interface CoinEntry { id: number; amount: number; reason: 'mission' | 'chest' | 'reward' | 'freeze' | 'shop'; detail: string; created_at: string; }
 
 // ---------- Objetivos a largo plazo ----------
 export type GoalStatus = 'active' | 'done' | 'archived';

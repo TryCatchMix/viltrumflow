@@ -10,7 +10,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import settings
 from .database import SessionLocal, check_db_connection, init_db
-from .routers import attachments, auth, calendar, goals, google_auth, mood, project_templates, day_plan, lists, game, habits, pomodoro, push, review, notes, projects, reminders, search, stats, tasks, trash
+from .routers import attachments, auth, calendar, contacts, expenses, goals, google_auth, mood, project_templates, day_plan, lists, game, habits, pomodoro, push, review, notes, projects, reminders, search, stats, tasks, timelog, trash, two_factor
 from datetime import datetime, timezone
 
 from .services import google_calendar as gcal
@@ -104,6 +104,7 @@ def health():
 
 P = settings.API_V1_STR
 app.include_router(auth.router, prefix=f"{P}/auth", tags=["Auth"])
+app.include_router(two_factor.router, prefix=f"{P}/auth", tags=["Auth"])
 app.include_router(google_auth.router, prefix=f"{P}/auth/google", tags=["Auth"])
 app.include_router(project_templates.router, prefix=f"{P}/project-templates", tags=["Projects"])
 app.include_router(projects.router, prefix=f"{P}/projects", tags=["Projects"])
@@ -120,6 +121,9 @@ app.include_router(review.router, prefix=f"{P}/review", tags=["Review"])
 app.include_router(lists.router, prefix=f"{P}/lists", tags=["Lists"])
 app.include_router(day_plan.router, prefix=f"{P}/day-plan", tags=["Day plan"])
 app.include_router(mood.router, prefix=f"{P}/mood", tags=["Mood"])
+app.include_router(timelog.router, prefix=f"{P}/time", tags=["Time"])
+app.include_router(contacts.router, prefix=f"{P}/contacts", tags=["Contacts"])
+app.include_router(expenses.router, prefix=f"{P}/expenses", tags=["Expenses"])
 app.include_router(goals.router, prefix=f"{P}/goals", tags=["Goals"])
 app.include_router(trash.router, prefix=f"{P}/trash", tags=["Trash"])
 app.include_router(reminders.router, prefix=f"{P}/reminders", tags=["Reminders"])
